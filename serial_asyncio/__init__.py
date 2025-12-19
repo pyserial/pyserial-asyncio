@@ -135,7 +135,11 @@ class SerialTransport(asyncio.Transport):
 
         This method does not block; it buffers the data and arranges
         for it to be sent out asynchronously.  Writes made after the
-        transport has been closed will be ignored."""
+        transport has been closed will be ignored.
+
+        Uses eager writes optimization: when the buffer is empty, attempts
+        to write immediately before falling back to async writes.
+        """
         if self._closing:
             return
 
@@ -147,9 +151,27 @@ class SerialTransport(asyncio.Transport):
         data = bytes(data)
 
         if self.get_write_buffer_size() == 0:
+            # Eager write: try to write immediately
+            try:
+                n = self._serial.write(data)
+            except (BlockingIOError, InterruptedError):
+                n = 0
+            except serial.SerialException as exc:
+                self._fatal_error(exc, 'Fatal write error on serial transport')
+                return
+
+            if n == len(data):
+                # All data written immediately, no need for async writer
+                return
+
+            if n > 0:
+                data = data[n:]
+
+            # Partial or no write - buffer the rest and schedule async writer
             self._write_buffer.append(data)
             self._ensure_writer()
         else:
+            # Already have buffered data, just append
             self._write_buffer.append(data)
 
         self._maybe_pause_protocol()
