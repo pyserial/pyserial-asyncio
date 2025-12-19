@@ -2,16 +2,59 @@
  pyserial-asyncio |build-status| |docs|
 ========================================
 
-Async I/O extension package for the Python Serial Port Extension for OSX, Linux, BSD
+Async I/O extension package for the Python Serial Port Extension.
 
-It depends on pySerial and is compatible with Python 3.5 and later.
+Supports POSIX (Linux, macOS, BSD) and Windows platforms.
+
+It depends on pySerial and requires Python 3.10 or later.
+
+Installation
+============
+
+::
+
+    pip install pyserial-asyncio
+
+Or with uv::
+
+    uv add pyserial-asyncio
+
+Quick Example
+=============
+
+::
+
+    import asyncio
+    import serial_asyncio
+
+    async def main():
+        reader, writer = await serial_asyncio.open_serial_connection(
+            url='/dev/ttyUSB0', baudrate=115200
+        )
+
+        writer.write(b'Hello, World!\n')
+        await writer.drain()
+
+        response = await reader.readline()
+        print(f'Received: {response}')
+
+        writer.close()
+
+    asyncio.run(main())
 
 Documentation
 =============
 
-- Documentation: http://pyserial-asyncio.readthedocs.io/en/latest/
+- Documentation: https://pyserial-asyncio.readthedocs.io/en/latest/
 - Download Page: https://pypi.python.org/pypi/pyserial-asyncio
 - Project Homepage: https://github.com/pyserial/pyserial-asyncio
+
+Migration from 0.x
+==================
+
+See `MIGRATION.md`_ for upgrading from pyserial-asyncio 0.x to 1.0.
+
+.. _MIGRATION.md: MIGRATION.md
 
 
 .. |build-status| image:: https://travis-ci.org/pyserial/pyserial-asyncio.svg?branch=master

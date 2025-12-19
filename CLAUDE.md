@@ -4,30 +4,40 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-pyserial-asyncio is an async I/O extension for pySerial, providing asyncio support for serial port communication. It requires Python 3.5+ and depends on pySerial.
+pyserial-asyncio is an async I/O extension for pySerial, providing asyncio support for serial port communication. It requires Python 3.10+ and depends on pySerial.
 
-**Platform Support**: Primarily POSIX (Linux, macOS, BSD). Windows support uses polling instead of native file descriptor I/O.
+**Platform Support**: POSIX (Linux, macOS, BSD) and Windows. Windows uses polling-based I/O.
 
 ## Common Commands
 
 ### Install for development
 ```bash
-pip install -e .
+uv sync --extra dev
 ```
 
 ### Run tests
 ```bash
-python -m unittest test.test_asyncio -v
+uv run pytest test/ -v
 ```
 
 ### Run tests with a physical serial device (loopback)
 ```bash
-python -m test.test_asyncio /dev/ttyUSB0
+uv run pytest test/ -v --serial-port=/dev/ttyUSB0
+```
+
+### Type checking
+```bash
+uv run mypy serial_asyncio/
 ```
 
 ### Lint
 ```bash
-flake8 serial_asyncio/
+uv run ruff check serial_asyncio/
+```
+
+### Build package
+```bash
+uv build
 ```
 
 ### Build documentation
@@ -41,29 +51,32 @@ The library is contained in a single module: `serial_asyncio/__init__.py`
 
 ### Key Components
 
-**SerialTransport** (`serial_asyncio/__init__.py:33`)
+**SerialTransport** (`serial_asyncio/__init__.py`)
 - Implements `asyncio.Transport` for serial communication
 - Uses file descriptor-based I/O on POSIX (add_reader/add_writer)
 - Uses polling with `call_later` on Windows
+- Implements eager writes optimization for reduced latency
 - Handles write buffering with high/low water marks for flow control
 
 **Main Entry Points**:
-- `create_serial_connection()` - Creates transport/protocol pair, supports both serial URLs and socket:// URLs
-- `open_serial_connection()` - Higher-level API returning StreamReader/StreamWriter pair
-- `connection_for_serial()` - Creates connection from existing Serial instance
+- `create_serial_connection(protocol_factory, url, ...)` - Creates transport/protocol pair
+- `open_serial_connection(url=..., ...)` - Higher-level API returning StreamReader/StreamWriter pair
+- `connection_for_serial(protocol_factory, serial_instance)` - Creates connection from existing Serial instance
+- `read_with_timeout(reader, n, timeout)` - Utility for reading with timeout
 
 ### Platform-Specific Code
 
-The `SerialTransport` class contains platform-specific implementations (line 287-340):
+The `SerialTransport` class contains platform-specific implementations:
 - Windows (`os.name == "nt"`): Uses polling via `call_later` for both reading and writing
 - POSIX: Uses event loop's `add_reader`/`add_writer` with serial file descriptors
 
-## Linting Configuration
+## Type Annotations
 
-Flake8 settings (from setup.cfg):
-- Max line length: 120
-- Ignored: E265, E126, E241
+The library includes full type annotations and a `py.typed` marker for PEP 561 compliance.
 
-## Version Management
+## Version
 
-Version is single-sourced in `serial_asyncio/__init__.py` (currently `__version__ = '0.6'`).
+Version 1.0.0 - Major breaking changes from 0.x:
+- Removed `loop` parameter from all public APIs
+- Python 3.10+ required
+- See MIGRATION.md for upgrade guide
