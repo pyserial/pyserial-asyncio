@@ -13,20 +13,26 @@ Support asyncio with serial ports.
 Supports POSIX (Linux, macOS, BSD) and Windows platforms.
 Requires Python 3.10+.
 """
+from __future__ import annotations
+
 import asyncio
 import os
 import urllib.parse
+from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
 import serial
 from functools import partial
 
-from typing import Callable, TypeVar
-_T = TypeVar('_T')
+if TYPE_CHECKING:
+    import types
+
+# The protocol type a protocol factory returns
+_T = TypeVar('_T', bound=asyncio.BaseProtocol)
 
 try:
     import termios
 except ImportError:
-    termios = None
+    termios: types.ModuleType | None = None  # type: ignore[no-redef]
 
 __version__ = '1.0.0'
 
@@ -47,7 +53,7 @@ class SerialTransport(asyncio.Transport):
     calling you back when it succeeds.
     """
 
-    def __init__(self, protocol: asyncio.Protocol, serial_instance):
+    def __init__(self, protocol: asyncio.Protocol, serial_instance: serial.Serial) -> None:
         super().__init__()
         self._loop = asyncio.get_running_loop()
         self._protocol = protocol
@@ -55,7 +61,7 @@ class SerialTransport(asyncio.Transport):
         self._closing = False
         self._protocol_paused = False
         self._max_read_size = 1024
-        self._write_buffer = []
+        self._write_buffer: list[bytes] = []
         self._set_write_buffer_limits()
         self._has_reader = False
         self._has_writer = False
@@ -80,19 +86,19 @@ class SerialTransport(asyncio.Transport):
         self._loop.call_soon(self._ensure_reader)
 
     @property
-    def loop(self):
+    def loop(self) -> asyncio.AbstractEventLoop:
         """The asyncio event loop used by this SerialTransport."""
         return self._loop
 
     @property
-    def serial(self):
+    def serial(self) -> serial.Serial | None:
         """The underlying Serial instance.
 
         Equivalent to get_extra_info("serial")
         """
         return self._serial
 
-    def get_extra_info(self, name, default=None):
+    def get_extra_info(self, name: str, default: Any = None) -> Any:
         """Get optional transport information.
 
         Currently only "serial" is available.
@@ -101,7 +107,7 @@ class SerialTransport(asyncio.Transport):
             return self._serial
         return default
 
-    def clear_read_buffer(self):
+    def clear_read_buffer(self) -> None:
         """Clear the underlying serial read buffer.
 
         Discards any data that has been received but not yet read.
@@ -110,14 +116,14 @@ class SerialTransport(asyncio.Transport):
         if self._serial is not None:
             self._serial.reset_input_buffer()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return '{self.__class__.__name__}({self.loop}, {self._protocol}, {self.serial})'.format(self=self)
 
-    def is_closing(self):
+    def is_closing(self) -> bool:
         """Return True if the transport is closing or closed."""
         return self._closing
 
-    def close(self):
+    def close(self) -> None:
         """Close the transport gracefully.
 
         Any buffered data will be written asynchronously. No more data
@@ -138,7 +144,7 @@ class SerialTransport(asyncio.Transport):
             if data:
                 self._protocol.data_received(data)
 
-    def write(self, data):
+    def write(self, data: bytes) -> None:
         """Write some data to the transport.
 
         This method does not block; it buffers the data and arranges
@@ -184,22 +190,22 @@ class SerialTransport(asyncio.Transport):
 
         self._maybe_pause_protocol()
 
-    def can_write_eof(self):
+    def can_write_eof(self) -> bool:
         """Serial ports do not support the concept of end-of-file.
 
         Always returns False.
         """
         return False
 
-    def pause_reading(self):
+    def pause_reading(self) -> None:
         """Pause the receiving end of the transport.
 
-        No data will be passed to the protocol’s data_received() method
+        No data will be passed to the protocol's data_received() method
         until resume_reading() is called.
         """
         self._remove_reader()
 
-    def resume_reading(self):
+    def resume_reading(self) -> None:
         """Resume the receiving end of the transport.
 
         Incoming data will be passed to the protocol's data_received()
@@ -207,10 +213,10 @@ class SerialTransport(asyncio.Transport):
         """
         self._ensure_reader()
 
-    def set_write_buffer_limits(self, high=None, low=None):
+    def set_write_buffer_limits(self, high: int | None = None, low: int | None = None) -> None:
         """Set the high- and low-water limits for write flow control.
 
-        These two values control when the protocol’s
+        These two values control when the protocol's
         pause_writing()and resume_writing() methods are called. If
         specified, the low-water limit must be less than or equal to
         the high-water limit. Neither high nor low can be negative.
@@ -218,7 +224,7 @@ class SerialTransport(asyncio.Transport):
         self._set_write_buffer_limits(high=high, low=low)
         self._maybe_pause_protocol()
 
-    def get_write_buffer_size(self):
+    def get_write_buffer_size(self) -> int:
         """The number of bytes in the write buffer.
 
         This buffer is unbounded, so the result may be larger than the
@@ -226,10 +232,10 @@ class SerialTransport(asyncio.Transport):
         """
         return sum(map(len, self._write_buffer))
 
-    def write_eof(self):
+    def write_eof(self) -> None:
         raise NotImplementedError("Serial connections do not support end-of-file")
 
-    def abort(self):
+    def abort(self) -> None:
         """Close the transport immediately.
 
         Pending operations will not be given opportunity to complete,
@@ -239,17 +245,16 @@ class SerialTransport(asyncio.Transport):
         """
         self._abort(None)
 
-    def get_protocol(self):
+    def get_protocol(self) -> asyncio.BaseProtocol:
         """Return the current protocol."""
         return self._protocol
 
-    def set_protocol(self, protocol):
+    def set_protocol(self, protocol: asyncio.BaseProtocol) -> None:
         """Set a new protocol."""
-        self._protocol = protocol
+        self._protocol = protocol  # type: ignore[assignment]
 
-    def flush(self):
-        """ clears output buffer and stops any more data being written
-        """
+    def flush(self) -> None:
+        """Clear output buffer and stop any more data being written."""
         self._remove_writer()
         self._write_buffer.clear()
         self._maybe_resume_protocol()
@@ -483,7 +488,12 @@ class SerialTransport(asyncio.Transport):
             self._loop = None
 
 
-async def create_serial_connection(protocol_factory: Callable[[], _T], url, *args, **kwargs) -> tuple[SerialTransport, _T]:
+async def create_serial_connection(
+    protocol_factory: Callable[[], _T],
+    url: str,
+    *args: Any,
+    **kwargs: Any,
+) -> tuple[asyncio.Transport, _T]:
     """Create a connection to a new serial port instance.
 
     This function is a coroutine which will try to establish the
@@ -515,21 +525,28 @@ async def create_serial_connection(protocol_factory: Callable[[], _T], url, *arg
     serial_instance = await loop.run_in_executor(None, callback)
 
     if parsed_url.scheme == "socket":
-        transport, protocol = await loop.create_connection(protocol_factory, parsed_url.hostname, parsed_url.port)
+        assert parsed_url.hostname is not None
+        assert parsed_url.port is not None
+        transport, protocol = await loop.create_connection(
+            protocol_factory, parsed_url.hostname, parsed_url.port
+        )
 
-        # To maintain API compatibility
-        transport.flush = lambda: None
-        transport.loop = loop
-        transport.serial = serial_instance
-        transport._extra["serial"] = serial_instance
-        serial_instance._socket = transport.get_extra_info("socket")._sock
+        # To maintain API compatibility, add attributes to socket transport
+        transport.flush = lambda: None  # type: ignore[attr-defined]
+        transport.loop = loop  # type: ignore[attr-defined]
+        transport.serial = serial_instance  # type: ignore[attr-defined]
+        transport._extra["serial"] = serial_instance  # type: ignore[attr-defined]
+        serial_instance._socket = transport.get_extra_info("socket")._sock  # type: ignore[union-attr]
     else:
         transport, protocol = await connection_for_serial(protocol_factory, serial_instance)
 
     return transport, protocol
 
 
-async def connection_for_serial(protocol_factory: Callable[[], _T], serial_instance) -> tuple[SerialTransport, _T]:
+async def connection_for_serial(
+    protocol_factory: Callable[[], _T],
+    serial_instance: serial.Serial,
+) -> tuple[SerialTransport, _T]:
     """Create a connection to the given serial port instance.
 
     This function is a coroutine which will try to establish the
@@ -557,7 +574,12 @@ async def connection_for_serial(protocol_factory: Callable[[], _T], serial_insta
     return transport, protocol
 
 
-async def open_serial_connection(*, url, limit=None, **kwargs):
+async def open_serial_connection(
+    *,
+    url: str,
+    limit: int | None = None,
+    **kwargs: Any,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     """A wrapper for create_serial_connection() returning a (reader,
     writer) pair.
 
@@ -586,7 +608,11 @@ async def open_serial_connection(*, url, limit=None, **kwargs):
     return reader, writer
 
 
-async def read_with_timeout(reader, n, timeout):
+async def read_with_timeout(
+    reader: asyncio.StreamReader,
+    n: int,
+    timeout: float,
+) -> bytes:
     """Read up to n bytes with a timeout.
 
     Attempts to read exactly n bytes, but returns whatever data is
@@ -605,16 +631,20 @@ async def read_with_timeout(reader, n, timeout):
         reader, writer = await open_serial_connection(url='/dev/ttyUSB0')
         data = await read_with_timeout(reader, 100, timeout=1.0)
     """
+    loop = asyncio.get_running_loop()
     data = b''
-    try:
-        async with asyncio.timeout(timeout):
-            while len(data) < n:
-                chunk = await reader.read(n - len(data))
-                if not chunk:
-                    break
-                data += chunk
-    except TimeoutError:
-        pass
+    deadline = loop.time() + timeout
+    while len(data) < n:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        try:
+            chunk = await asyncio.wait_for(reader.read(n - len(data)), timeout=remaining)
+            if not chunk:
+                break
+            data += chunk
+        except TimeoutError:
+            break
     return data
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
