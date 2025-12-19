@@ -223,10 +223,26 @@ class TestSerialTransport:
     @pytest.mark.asyncio
     async def test_set_protocol(self, echo_server):
         """Test set_protocol changes the protocol."""
+
+        class SimpleProtocol(asyncio.Protocol):
+            """Protocol that doesn't close on data received."""
+
+            def __init__(self, done_event: asyncio.Event):
+                self._transport = None
+                self._done = done_event
+                self.connected = False
+
+            def connection_made(self, transport):
+                self._transport = transport
+                self.connected = True
+
+            def connection_lost(self, exc):
+                self._done.set()
+
         done1 = asyncio.Event()
         done2 = asyncio.Event()
-        protocol1 = OutputProtocol(b'first\n', done1)
-        protocol2 = OutputProtocol(b'', done2)
+        protocol1 = SimpleProtocol(done1)
+        protocol2 = SimpleProtocol(done2)
 
         transport, _ = await serial_asyncio.create_serial_connection(
             lambda: protocol1,
@@ -234,15 +250,20 @@ class TestSerialTransport:
             baudrate=115200
         )
 
-        await asyncio.wait_for(done1.wait(), timeout=5.0)
+        # Wait for connection
+        await asyncio.sleep(0.1)
+        assert protocol1.connected
 
-        # Set a new protocol
+        # Set a new protocol mid-connection
         transport.set_protocol(protocol2)
         assert transport.get_protocol() is protocol2
 
-        # Close to trigger connection_lost on new protocol
+        # Close - should trigger connection_lost on protocol2
         transport.close()
         await asyncio.wait_for(done2.wait(), timeout=5.0)
+
+        # protocol1 should NOT have received connection_lost
+        assert not done1.is_set()
 
 
 class TestEagerWrites:

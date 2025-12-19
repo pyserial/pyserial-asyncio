@@ -10,10 +10,8 @@
 """\
 Support asyncio with serial ports.
 
-Posix platforms only, Python 3.5+ only.
-
-Windows event loops can not wait for serial ports with the current
-implementation. It should be possible to get that working though.
+Supports POSIX (Linux, macOS, BSD) and Windows platforms.
+Requires Python 3.10+.
 """
 import asyncio
 import os
@@ -50,9 +48,9 @@ class SerialTransport(asyncio.Transport):
     calling you back when it succeeds.
     """
 
-    def __init__(self, loop, protocol: asyncio.Protocol, serial_instance):
+    def __init__(self, protocol: asyncio.Protocol, serial_instance):
         super().__init__()
-        self._loop = loop
+        self._loop = asyncio.get_running_loop()
         self._protocol = protocol
         self._serial = serial_instance
         self._closing = False
@@ -79,8 +77,8 @@ class SerialTransport(asyncio.Transport):
             pass # best effort, not supported by all Serial implementations
 
         # These two callbacks will be enqueued in a FIFO queue by asyncio
-        loop.call_soon(protocol.connection_made, self)
-        loop.call_soon(self._ensure_reader)
+        self._loop.call_soon(protocol.connection_made, self)
+        self._loop.call_soon(self._ensure_reader)
 
     @property
     def loop(self):
@@ -455,7 +453,7 @@ class SerialTransport(asyncio.Transport):
             self._loop = None
 
 
-async def create_serial_connection(loop, protocol_factory: Callable[[], _T], url, *args, **kwargs) -> tuple[SerialTransport, _T]:
+async def create_serial_connection(protocol_factory: Callable[[], _T], url, *args, **kwargs) -> tuple[SerialTransport, _T]:
     """Create a connection to a new serial port instance.
 
     This function is a coroutine which will try to establish the
@@ -480,6 +478,7 @@ async def create_serial_connection(loop, protocol_factory: Callable[[], _T], url
 
     Any additional arguments will be forwarded to the Serial constructor.
     """
+    loop = asyncio.get_running_loop()
     parsed_url = urllib.parse.urlparse(url)
 
     callback = partial(serial.serial_for_url, url, *args, **kwargs)
@@ -495,12 +494,12 @@ async def create_serial_connection(loop, protocol_factory: Callable[[], _T], url
         transport._extra["serial"] = serial_instance
         serial_instance._socket = transport.get_extra_info("socket")._sock
     else:
-        transport, protocol = await connection_for_serial(loop, protocol_factory, serial_instance)
+        transport, protocol = await connection_for_serial(protocol_factory, serial_instance)
 
     return transport, protocol
 
 
-async def connection_for_serial(loop, protocol_factory: Callable[[], _T], serial_instance) -> tuple[SerialTransport, _T]:
+async def connection_for_serial(protocol_factory: Callable[[], _T], serial_instance) -> tuple[SerialTransport, _T]:
     """Create a connection to the given serial port instance.
 
     This function is a coroutine which will try to establish the
@@ -524,36 +523,34 @@ async def connection_for_serial(loop, protocol_factory: Callable[[], _T], serial
     protocol instance, you can pass lambda: my_protocol.
     """
     protocol = protocol_factory()
-    transport = SerialTransport(loop, protocol, serial_instance)
+    transport = SerialTransport(protocol, serial_instance)
     return transport, protocol
 
 
-async def open_serial_connection(*,
-                           loop=None,
-                           limit=None,
-                           **kwargs):
+async def open_serial_connection(*, url, limit=None, **kwargs):
     """A wrapper for create_serial_connection() returning a (reader,
     writer) pair.
 
     The reader returned is a StreamReader instance; the writer is a
     StreamWriter instance.
 
-    The arguments are all the usual arguments to Serial(). Additional
-    optional keyword arguments are loop (to set the event loop instance
-    to use) and limit (to set the buffer limit passed to the
-    StreamReader.
+    Args:
+        url: Serial port URL (e.g., '/dev/ttyUSB0' or 'socket://host:port')
+        limit: Buffer limit for StreamReader (default 64 KiB)
+        **kwargs: Additional arguments passed to Serial constructor
 
     This function is a coroutine.
     """
-    if loop is None:
-        loop = asyncio.get_event_loop()
+    # Default limit is 64 KiB (same as asyncio.streams._DEFAULT_LIMIT)
     if limit is None:
-        limit = asyncio.streams._DEFAULT_LIMIT
-    reader = asyncio.StreamReader(limit=limit, loop=loop)
-    protocol = asyncio.StreamReaderProtocol(reader, loop=loop)
+        limit = 2 ** 16
+
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader(limit=limit)
+    protocol = asyncio.StreamReaderProtocol(reader)
     transport, _ = await create_serial_connection(
-        loop=loop,
-        protocol_factory=lambda: protocol,
+        lambda: protocol,
+        url,
         **kwargs)
     writer = asyncio.StreamWriter(transport, protocol, reader, loop)
     return reader, writer
@@ -583,13 +580,14 @@ async def read_with_timeout(
     return data
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-# test
+# Example usage
 if __name__ == '__main__':
     class Output(asyncio.Protocol):
 
         def __init__(self):
             super().__init__()
             self._transport = None
+            self._done = asyncio.Event()
 
         def connection_made(self, transport):
             self._transport = transport
@@ -604,7 +602,7 @@ if __name__ == '__main__':
 
         def connection_lost(self, exc):
             print('port closed')
-            self._transport.loop.stop()
+            self._done.set()
 
         def pause_writing(self):
             print('pause writing')
@@ -614,8 +612,13 @@ if __name__ == '__main__':
             print(self._transport.get_write_buffer_size())
             print('resume writing')
 
-    loop = asyncio.get_event_loop()
-    coro = create_serial_connection(loop, Output, '/dev/ttyUSB0', baudrate=115200)
-    transport, protocol = loop.run_until_complete(coro)
-    loop.run_forever()
-    loop.close()
+    async def main():
+        protocol = Output()
+        transport, _ = await create_serial_connection(
+            lambda: protocol,
+            '/dev/ttyUSB0',
+            baudrate=115200
+        )
+        await protocol._done.wait()
+
+    asyncio.run(main())
