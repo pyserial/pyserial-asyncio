@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pyserial-asyncio"
+dynamic = ["version"]
+description = "Python Serial Port Extension - Asynchronous I/O support"
+readme = "README.rst"
+requires-python = ">=3.10"
+license = "BSD-3-Clause"
+authors = [{ name = "pySerial-team" }]
+keywords = ["serial", "asyncio", "pyserial", "async"]
+dependencies = ["pyserial>=3.5"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: BSD License",
+    "Natural Language :: English",
+    "Operating System :: POSIX",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Terminals :: Serial",
+]
+
+[project.urls]
+Homepage = "https://github.com/pyserial/pyserial-asyncio"
+Documentation = "https://pyserial-asyncio.readthedocs.io"
+Repository = "https://github.com/pyserial/pyserial-asyncio"
+Issues = "https://github.com/pyserial/pyserial-asyncio/issues"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.1",
+    "mypy>=1.0",
+]
+
+[tool.hatch.version]
+path = "serial_asyncio/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["serial_asyncio"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E265", "E126", "E241"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["test"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
