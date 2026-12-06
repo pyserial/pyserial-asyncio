@@ -63,6 +63,8 @@ class SerialTransport(asyncio.Transport):
         # The task that closes the port and calls connection_lost(), once scheduled.
         # Holding it keeps it from being garbage collected before it finishes.
         self._connection_lost_task: asyncio.Task[None] | None = None
+        # Set by abort(): discard unsent output rather than wait for it to drain.
+        self._discard_output = False
         self._protocol_paused = False
         self._max_read_size = 1024
         self._write_buffer: list[bytes | bytearray | memoryview] = []
@@ -462,6 +464,12 @@ class SerialTransport(asyncio.Transport):
         self._remove_reader()
         self._remove_writer()  # Pending buffered data will not be written
         self._write_buffer.clear()
+        self._discard_output = True
+        if self._connection_lost_task is not None and self._serial is not None:
+            # A graceful close may be waiting in Serial.flush() for output that
+            # cannot drain. Discarding the output lets that wait end.
+            with contextlib.suppress(*_FLUSH_ERRORS, serial.SerialException):
+                self._serial.reset_output_buffer()
         self._schedule_connection_lost(exc)
 
     def _schedule_connection_lost(self, exc: Exception | None) -> None:
@@ -485,7 +493,8 @@ class SerialTransport(asyncio.Transport):
     async def _call_connection_lost(self, exc: Exception | None) -> None:
         """Close the connection.
 
-        Closes the serial port, then informs the protocol through
+        Waits for unsent output to drain, or discards it if the transport
+        was aborted. Closes the serial port, then informs the protocol through
         connection_lost(). The port is released first so that the protocol
         can reopen it, which matters on Windows, where ports are opened
         exclusively.
@@ -494,8 +503,11 @@ class SerialTransport(asyncio.Transport):
         assert not self._has_writer
         assert not self._has_reader
         try:
-            with contextlib.suppress(*_FLUSH_ERRORS):
-                await self._try_to_run_in_executor(self._serial.flush)
+            with contextlib.suppress(*_FLUSH_ERRORS, serial.SerialException):
+                if self._discard_output:
+                    self._serial.reset_output_buffer()
+                else:
+                    await self._try_to_run_in_executor(self._serial.flush)
             await self._try_to_run_in_executor(self._serial.close)
         finally:
             self._write_buffer.clear()

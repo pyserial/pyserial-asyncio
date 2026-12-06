@@ -260,16 +260,8 @@ async def test_abort_reports_connection_lost(loopback_url: str, connect: Connect
     assert await asyncio.wait_for(protocol.lost, TIMEOUT) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known defect #113: abort() waits for unsent data to drain (Serial.flush()) before releasing the port",
-)
 async def test_abort_does_not_wait_for_unsent_data(paired_link: Link, connect: Connect) -> None:
     """abort() discards buffered data, so a far end that never reads cannot block it."""
-    if paired_link.kind == "pty" and sys.platform.startswith("linux"):
-        # Linux ptys never block in tcdrain(), so unsent data cannot hold up
-        # Serial.flush() and this link cannot show the defect.
-        pytest.skip("Linux pseudo-terminals cannot hold back unsent data")
     transport, protocol = await connect(paired_link.url)
     transport.write(payload(1024 * 1024))
     await asyncio.sleep(0.2)
@@ -277,6 +269,20 @@ async def test_abort_does_not_wait_for_unsent_data(paired_link: Link, connect: C
     await asyncio.wait_for(protocol.lost, TIMEOUT)
     async with asyncio.timeout(2.0):
         await wait_until_fully_closed(transport)
+
+
+async def test_abort_ends_a_close_that_cannot_finish(paired_link: Link, connect: Connect) -> None:
+    """A graceful close waits for unsent data; abort() gives up on it."""
+    transport, protocol = await connect(paired_link.url)
+    transport.write(payload(1024 * 1024))
+    transport.close()
+    await asyncio.sleep(0.2)
+    assert not protocol.lost.done()  # The far end is not reading
+    transport.abort()
+    await asyncio.wait_for(protocol.lost, TIMEOUT)
+    async with asyncio.timeout(2.0):
+        await wait_until_fully_closed(transport)
+    assert protocol.events.count("lost") == 1
 
 
 async def test_writes_after_close_are_ignored(loopback_url: str, connect: Connect) -> None:
