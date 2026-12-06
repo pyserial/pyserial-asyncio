@@ -206,10 +206,6 @@ async def test_pause_and_resume_reading(paired_link: Link, connect: Connect) -> 
     assert await protocol.wait_for_received(9) == b"held back"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known defect #116: pause_reading() called from connection_made() is undone straight away",
-)
 async def test_pause_reading_in_connection_made_is_honoured(paired_link: Link, connect: Connect) -> None:
     """A protocol can start paused by calling pause_reading() from connection_made()."""
 
@@ -351,11 +347,6 @@ async def test_transport_introspection(loopback_url: str, connect: Connect) -> N
     assert "SerialTransport" in repr(transport)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=NotImplementedError,
-    reason="Known defect #118: SerialTransport does not implement is_reading() or get_write_buffer_limits()",
-)
 async def test_standard_transport_state_queries(loopback_url: str, connect: Connect) -> None:
     """is_reading() and get_write_buffer_limits() are part of the asyncio transport API."""
     transport, _ = await connect(loopback_url)

@@ -42,6 +42,7 @@ class SerialTransport(asyncio.Transport):
         # Set by abort(): discard unsent output rather than wait for it to drain.
         self._discard_output = False
         self._protocol_paused = False
+        self._reading_paused = False
         self._write_buffer: list[bytes | bytearray | memoryview] = []
         self._set_write_buffer_limits()
 
@@ -165,6 +166,9 @@ class SerialTransport(asyncio.Transport):
         No data will be passed to the protocol's data_received() method
         until resume_reading() is called.
         """
+        if self._closing or self._reading_paused:
+            return
+        self._reading_paused = True
         self._io.stop_reading()
 
     def resume_reading(self) -> None:
@@ -173,10 +177,18 @@ class SerialTransport(asyncio.Transport):
         Incoming data will be passed to the protocol's data_received()
         method until pause_reading() is called.
         """
-        self._start_reading()
+        if self._closing or not self._reading_paused:
+            return
+        self._reading_paused = False
+        self._io.start_reading()
+
+    def is_reading(self) -> bool:
+        """Return True if the transport is receiving new data."""
+        return not self._closing and not self._reading_paused
 
     def _start_reading(self) -> None:
-        if not self._closing:
+        """Start reading once the protocol knows about the connection, unless it paused reading."""
+        if self.is_reading():
             self._io.start_reading()
 
     def set_write_buffer_limits(self, high: int | None = None, low: int | None = None) -> None:
@@ -189,6 +201,10 @@ class SerialTransport(asyncio.Transport):
         """
         self._set_write_buffer_limits(high=high, low=low)
         self._maybe_pause_protocol()
+
+    def get_write_buffer_limits(self) -> tuple[int, int]:
+        """Return the (low, high) water marks for write flow control."""
+        return self._low_water, self._high_water
 
     def get_write_buffer_size(self) -> int:
         """The number of bytes in the write buffer.
