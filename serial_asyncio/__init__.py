@@ -71,11 +71,17 @@ class SerialTransport(asyncio.Transport):
         self._poll_wait_time = 0.0005
         self._max_out_waiting = 1024
 
-        try:
-            self._serial.fileno()
-            self._has_fileno = True
-        except OSError:  # io.UnsupportedOperation, e.g. Windows ports and URL handlers
-            self._has_fileno = False
+        # Use the event loop's add_reader()/add_writer() with the port's file
+        # descriptor where there is one. Windows event loops cannot watch
+        # serial handles, and the Proactor loop has no add_reader() at all, so
+        # poll there even when fileno() works, as it does for socket://.
+        self._has_fileno = False
+        if os.name != "nt":
+            try:
+                self._serial.fileno()
+                self._has_fileno = True
+            except OSError:  # io.UnsupportedOperation, e.g. URL handlers such as loop://
+                pass
 
         # Asynchronous I/O requires non-blocking devices
         self._serial.timeout = 0
