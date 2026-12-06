@@ -15,8 +15,10 @@ class DummyStreamReader:
             await asyncio.sleep(self._delay)
             return b''
         await asyncio.sleep(self._delay)
-        chunk = self._data[self._index:self._index + n]
-        self._index += n
+        # Hand out one byte per read, like a slow serial line. A real
+        # StreamReader.read(n) returns whatever is buffered, up to n bytes.
+        chunk = self._data[self._index:self._index + 1]
+        self._index += len(chunk)
         return chunk
 
 

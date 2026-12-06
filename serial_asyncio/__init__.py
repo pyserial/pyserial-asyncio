@@ -19,7 +19,6 @@ import urllib.parse
 
 import serial
 from functools import partial
-import time
 
 from typing import Callable, TypeVar
 _T = TypeVar('_T')
@@ -587,27 +586,35 @@ async def open_serial_connection(*, url, limit=None, **kwargs):
     return reader, writer
 
 
-async def read_with_timeout(
-    reader: asyncio.StreamReader,
-    n: int,
-    timeout: float
-) -> bytes:
-    """A wrapper for the StreamReader.read method that adds a timeout support.
-    It returns the bytes read during the given timeout or until n bytes reached.
+async def read_with_timeout(reader, n, timeout):
+    """Read up to n bytes with a timeout.
 
-    reader is a StreamReader item, n is the amount of bytes, timeout is the 
-    max time that the reading can take.
+    Attempts to read exactly n bytes, but returns whatever data is
+    available when the timeout expires. Returns an empty bytes object
+    if no data is available.
 
-    The idea is to read 1 byte with a timeout every time, until the timeout is 
-    reached or it read n bytes. In any case it returns what it had read.
+    Args:
+        reader: An asyncio.StreamReader instance
+        n: Maximum number of bytes to read
+        timeout: Timeout in seconds
+
+    Returns:
+        bytes: The data read, which may be less than n bytes
+
+    Example:
+        reader, writer = await open_serial_connection(url='/dev/ttyUSB0')
+        data = await read_with_timeout(reader, 100, timeout=1.0)
     """
-    start_t = time.time()
     data = b''
-    while time.time() - start_t < timeout and len(data) < n:
-        try:
-            data += await asyncio.wait_for(reader.read(1), timeout=timeout)
-        except TimeoutError:
-            break
+    try:
+        async with asyncio.timeout(timeout):
+            while len(data) < n:
+                chunk = await reader.read(n - len(data))
+                if not chunk:
+                    break
+                data += chunk
+    except TimeoutError:
+        pass
     return data
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
