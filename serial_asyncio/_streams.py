@@ -14,23 +14,26 @@ async def read_with_timeout(
     n: int,
     timeout: float,  # noqa: ASYNC109
 ) -> bytes:
-    """Read up to n bytes with a timeout.
+    """Read up to n bytes, returning whatever has arrived when the timeout expires.
 
-    Attempts to read exactly n bytes, but returns whatever data is
-    available when the timeout expires. Returns an empty bytes object
-    if no data is available.
+    ``reader.read(n)`` returns as soon as any data is available, and
+    ``reader.readexactly(n)`` waits for all n bytes however long that takes.
+    This keeps reading until n bytes have arrived or the timeout expires,
+    and returns what has arrived either way.
+
+    Example::
+
+        reader, writer = await open_serial_connection(url="/dev/ttyUSB0")
+        data = await read_with_timeout(reader, 100, timeout=1.0)
 
     Args:
-        reader: An asyncio.StreamReader instance
-        n: Maximum number of bytes to read
-        timeout: Timeout in seconds
+        reader: The stream to read from.
+        n: The most bytes to read.
+        timeout: The longest time to wait, in seconds.
 
     Returns:
-        bytes: The data read, which may be less than n bytes
-
-    Example:
-        reader, writer = await open_serial_connection(url='/dev/ttyUSB0')
-        data = await read_with_timeout(reader, 100, timeout=1.0)
+        Up to n bytes. Empty if nothing arrived in time, or if the stream
+        ended.
     """
     loop = asyncio.get_running_loop()
     data = b''

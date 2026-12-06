@@ -26,29 +26,33 @@ async def create_serial_connection(
     *args: Any,
     **kwargs: Any,
 ) -> tuple[asyncio.Transport, _T]:
-    """Create a connection to a new serial port instance.
+    """Open a serial port and connect it to a new protocol.
 
-    This function is a coroutine which will try to establish the
-    connection.
+    The port is opened with :func:`serial.serial_for_url`, in a worker thread
+    so that the event loop is not blocked. Then the protocol is created and
+    connected to a :class:`SerialTransport` for the port. The protocol's
+    ``connection_made()`` method is called soon after this coroutine returns.
 
-    The chronological order of the operation is:
+    For a ``socket://`` URL, the transport is an ordinary asyncio socket
+    transport, with the same ``serial`` attribute as a
+    :class:`SerialTransport`.
 
-    1. protocol_factory is called without arguments and must return
-       a protocol instance.
+    Args:
+        protocol_factory: A callable that takes no arguments and returns an
+            :class:`asyncio.Protocol`. Usually the protocol class itself. To
+            use an existing protocol instance, pass ``lambda: protocol``.
+        url: A port name such as ``"/dev/ttyUSB0"`` or ``"COM3"``, or any URL
+            that pySerial supports, such as ``"loop://"``,
+            ``"socket://host:port"`` or ``"rfc2217://host:port"``.
+        *args: Passed to :func:`serial.serial_for_url`.
+        **kwargs: Passed to :func:`serial.serial_for_url`, for example
+            ``baudrate=115200``.
 
-    2. The protocol instance is tied to the transport
+    Returns:
+        The transport and the protocol.
 
-    3. This coroutine returns successfully with a (transport,
-       protocol) pair.
-
-    4. The connection_made() method of the protocol
-       will be called at some point by the event loop.
-
-    Note:  protocol_factory can be any kind of callable, not
-    necessarily a class. For example, if you want to use a pre-created
-    protocol instance, you can pass lambda: my_protocol.
-
-    Any additional arguments will be forwarded to the Serial constructor.
+    Raises:
+        serial.SerialException: If the port cannot be opened.
     """
     loop = asyncio.get_running_loop()
     parsed_url = urllib.parse.urlparse(url)
@@ -83,27 +87,22 @@ async def connection_for_serial(
     protocol_factory: Callable[[], _T],
     serial_instance: serial.Serial,
 ) -> tuple[SerialTransport, _T]:
-    """Create a connection to the given serial port instance.
+    """Connect an open serial port to a new protocol.
 
-    This function is a coroutine which will try to establish the
-    connection.
+    Use this instead of :func:`create_serial_connection` when you have
+    already created and configured the :class:`serial.Serial` instance. The
+    transport takes ownership of it: the transport changes the port's
+    timeouts, and closes the port when the connection is closed.
 
-    The chronological order of the operation is:
+    Args:
+        protocol_factory: A callable that takes no arguments and returns an
+            :class:`asyncio.Protocol`. Usually the protocol class itself. To
+            use an existing protocol instance, pass ``lambda: protocol``.
+        serial_instance: An open :class:`serial.Serial` instance, or an
+            instance of another pySerial port class.
 
-    1. protocol_factory is called without arguments and must return
-       a protocol instance.
-
-    2. The protocol instance is tied to the transport
-
-    3. This coroutine returns successfully with a (transport,
-       protocol) pair.
-
-    4. The connection_made() method of the protocol
-       will be called at some point by the event loop.
-
-    Note:  protocol_factory can be any kind of callable, not
-    necessarily a class. For example, if you want to use a pre-created
-    protocol instance, you can pass lambda: my_protocol.
+    Returns:
+        The transport and the protocol.
     """
     protocol = protocol_factory()
     transport = SerialTransport(protocol, serial_instance)
@@ -116,18 +115,24 @@ async def open_serial_connection(
     limit: int | None = None,
     **kwargs: Any,
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    """A wrapper for create_serial_connection() returning a (reader,
-    writer) pair.
+    """Open a serial port and return an asyncio stream reader and writer for it.
 
-    The reader returned is a StreamReader instance; the writer is a
-    StreamWriter instance.
+    The streams equivalent of :func:`create_serial_connection`, for code
+    that prefers ``await reader.readline()`` to protocol callbacks.
 
     Args:
-        url: Serial port URL (e.g., '/dev/ttyUSB0' or 'socket://host:port')
-        limit: Buffer limit for StreamReader (default 64 KiB)
-        **kwargs: Additional arguments passed to Serial constructor
+        url: A port name such as ``"/dev/ttyUSB0"`` or ``"COM3"``, or any URL
+            that pySerial supports. Keyword only.
+        limit: The buffer limit of the :class:`asyncio.StreamReader`, in
+            bytes. Defaults to 64 KiB.
+        **kwargs: Passed to :func:`serial.serial_for_url`, for example
+            ``baudrate=115200``.
 
-    This function is a coroutine.
+    Returns:
+        A :class:`asyncio.StreamReader` and a :class:`asyncio.StreamWriter`.
+
+    Raises:
+        serial.SerialException: If the port cannot be opened.
     """
     # Default limit is 64 KiB (same as asyncio.streams._DEFAULT_LIMIT)
     if limit is None:

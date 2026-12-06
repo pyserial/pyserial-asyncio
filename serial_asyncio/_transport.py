@@ -15,19 +15,20 @@ from serial_asyncio._io import create_serial_io
 
 
 class SerialTransport(asyncio.Transport):
-    """An asyncio transport model of a serial communication channel.
+    """An :class:`asyncio.Transport` for a pySerial :class:`serial.Serial` port.
 
-    A transport class is an abstraction of a communication channel.
-    This allows protocol implementations to be developed against the
-    transport abstraction without needing to know the details of the
-    underlying channel, such as whether it is a pipe, a socket, or
-    indeed a serial port.
+    Protocols written against asyncio's transport interface work with a
+    serial port just as they do with a socket or a pipe.
 
+    You generally won't create a transport yourself. Call
+    :func:`create_serial_connection` or :func:`connection_for_serial`,
+    which create one, connect it to your protocol, and return both.
 
-    You generally won't instantiate a transport yourself; instead, you
-    will call `create_serial_connection` which will create the
-    transport and try to initiate the underlying communication channel,
-    calling you back when it succeeds.
+    How the transport moves bytes depends on what the port supports. Ports
+    with a file descriptor on POSIX are watched by the event loop. All other
+    ports, including every port on Windows and URL handlers such as
+    ``loop://`` and ``rfc2217://``, use a reader thread and a writer thread.
+    Either way, the protocol is only ever called on the event loop's thread.
     """
 
     def __init__(self, protocol: asyncio.Protocol, serial_instance: serial.Serial) -> None:
@@ -68,9 +69,10 @@ class SerialTransport(asyncio.Transport):
         return self._serial
 
     def get_extra_info(self, name: str, default: Any = None) -> Any:
-        """Get optional transport information.
+        """Return optional transport information.
 
-        Currently only "serial" is available.
+        The only key is ``"serial"``, which returns the underlying
+        :class:`serial.Serial` instance, the same as :attr:`serial`.
         """
         if name == "serial":
             return self._serial
@@ -95,11 +97,15 @@ class SerialTransport(asyncio.Transport):
     def close(self) -> None:
         """Close the transport gracefully.
 
-        Any buffered data will be written asynchronously. No more data
-        will be received and further writes will be silently ignored.
-        After all buffered data is flushed, the protocol's
-        connection_lost() method will be called with None as its
-        argument.
+        Buffered data is still written, and the port's output buffer is
+        allowed to drain. No more data is received, and further writes are
+        ignored. Then the serial port is closed, and the protocol's
+        ``connection_lost()`` method is called with ``None``. The port is
+        closed first, so the protocol can reopen it straight away.
+
+        If the far end never accepts the buffered data, for example because
+        hardware flow control holds it back, the close cannot finish. Call
+        :meth:`abort` to give up on the data.
         """
         if not self._closing:
             self._close(None)
@@ -113,12 +119,14 @@ class SerialTransport(asyncio.Transport):
     def write(self, data: bytes | bytearray | memoryview) -> None:
         """Write some data to the transport.
 
-        This method does not block; it buffers the data and arranges
-        for it to be sent out asynchronously.  Writes made after the
-        transport has been closed will be ignored.
+        This method does not block. If nothing is waiting to be written, the
+        data is passed to the port straight away; otherwise it is buffered
+        and sent asynchronously. The data is copied, so the caller may reuse
+        a mutable buffer as soon as this returns. Writes made after the
+        transport starts closing are ignored.
 
-        Uses eager writes optimization: when the buffer is empty, attempts
-        to write immediately before falling back to async writes.
+        Raises:
+            TypeError: If data is not a bytes-like object.
         """
         if self._closing:
             return
@@ -209,23 +217,32 @@ class SerialTransport(asyncio.Transport):
         return self._low_water, self._high_water
 
     def get_write_buffer_size(self) -> int:
-        """The number of bytes in the write buffer.
+        """Return the number of bytes written to the transport but not yet passed to the port.
 
-        This buffer is unbounded, so the result may be larger than the
-        the high water mark.
+        This includes data a writer thread is still sending. The buffer is
+        unbounded, so the result may exceed the high water mark.
         """
         return sum(map(len, self._write_buffer)) + self._io.pending_size()
 
     def write_eof(self) -> None:
+        """Not supported: serial ports have no end-of-file.
+
+        Raises:
+            NotImplementedError: Always.
+        """
         raise NotImplementedError("Serial connections do not support end-of-file")
 
     def abort(self) -> None:
         """Close the transport immediately.
 
-        Pending operations will not be given opportunity to complete,
-        and buffered data will be lost. No more data will be received
-        and further writes will be ignored.  The protocol's
-        connection_lost() method will eventually be called.
+        Data not yet sent is discarded, both in the transport's buffer and
+        in the port's output buffer. No more data is received, and further
+        writes are ignored. Then the serial port is closed, and the
+        protocol's ``connection_lost()`` method is called with ``None``.
+
+        Aborting a transport that is closing gracefully abandons the data
+        it was still waiting to send. Aborting a transport that has already
+        aborted, or whose connection is lost, does nothing.
         """
         self._abort(None)
 
@@ -234,7 +251,11 @@ class SerialTransport(asyncio.Transport):
         return self._protocol
 
     def set_protocol(self, protocol: asyncio.BaseProtocol) -> None:
-        """Set a new protocol."""
+        """Set a new protocol.
+
+        Further callbacks, including ``connection_lost()``, go to the new
+        protocol. The old one is not told.
+        """
         self._protocol = protocol  # type: ignore[assignment]
 
     def reset_output_buffer(self) -> None:
