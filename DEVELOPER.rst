@@ -20,6 +20,21 @@ To also run the tests against a serial port with a loop-back connection::
 
     uv run pytest -v --serial-port=/dev/ttyUSB0
 
+``uv run`` tests an editable install of the source tree. CI instead tests
+the built wheel in a fresh environment, so that it checks what users will
+install. To do the same locally (on Windows, use ``Scripts`` instead of
+``bin``)::
+
+    uv build
+    uv venv --python 3.11 ../test-venv
+    uv pip install --python ../test-venv dist/*.whl --group test
+    SERIAL_ASYNCIO_REQUIRE_INSTALLED=1 ../test-venv/bin/pytest -v
+
+With ``SERIAL_ASYNCIO_REQUIRE_INSTALLED`` set, the test suite refuses to run
+if ``serial_asyncio`` is imported from the source tree. Run ``pytest``
+directly rather than ``python -m pytest``, which would put the current
+directory on ``sys.path``.
+
 To build the documentation::
 
     uv run --group docs make -C documentation html
