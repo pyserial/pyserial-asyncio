@@ -192,6 +192,10 @@ async def test_abort_reports_connection_lost(loopback_url: str, connect: Connect
 )
 async def test_abort_does_not_wait_for_unsent_data(paired_link: Link, connect: Connect) -> None:
     """abort() discards buffered data, so a far end that never reads cannot block it."""
+    if paired_link.kind == "pty" and sys.platform.startswith("linux"):
+        # Linux ptys never block in tcdrain(), so unsent data cannot hold up
+        # Serial.flush() and this link cannot show the defect.
+        pytest.skip("Linux pseudo-terminals cannot hold back unsent data")
     transport, protocol = await connect(paired_link.url)
     transport.write(payload(1024 * 1024))
     await asyncio.sleep(0.2)

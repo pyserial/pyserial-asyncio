@@ -62,8 +62,16 @@ try {
     Pop-Location
 }
 
-$ports = [System.IO.Ports.SerialPort]::GetPortNames()
-foreach ($port in $PortA, $PortB) {
-    if ($ports -notcontains $port) { throw "$port did not appear; ports present: $($ports -join ', ')" }
+# Windows starts the new devices asynchronously, so the ports can appear a
+# little after setupc.exe returns.
+$deadline = (Get-Date).AddSeconds(60)
+while ($true) {
+    $ports = [System.IO.Ports.SerialPort]::GetPortNames()
+    $missing = @($PortA, $PortB | Where-Object { $ports -notcontains $_ })
+    if (-not $missing) { break }
+    if ((Get-Date) -gt $deadline) {
+        throw "$($missing -join ', ') did not appear within 60 s; ports present: $($ports -join ', ')"
+    }
+    Start-Sleep -Milliseconds 500
 }
 Write-Host "Serial ports present: $($ports -join ', ')"
