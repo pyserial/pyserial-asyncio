@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: ['**']  # Every branch, but not tags
   pull_request:
   workflow_dispatch:
   workflow_call:  # Used by release.yml, which publishes the distributions tested here
