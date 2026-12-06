@@ -129,7 +129,7 @@ async def test_far_end_receives_written_data(paired_link: Link, connect: Connect
     sys.platform == "win32",
     strict=True,
     reason=(
-        "Known defect on Windows: with write_timeout=0, pyserial's win32 write() starts an "
+        "Known defect #114 on Windows: with write_timeout=0, pyserial's win32 write() starts an "
         "overlapped write and reports every byte as written, so data never queues in the "
         "transport and pause_writing() is never called"
     ),
@@ -188,7 +188,7 @@ async def test_abort_reports_connection_lost(loopback_url: str, connect: Connect
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Known defect: abort() waits for unsent data to drain (Serial.flush()) before releasing the port",
+    reason="Known defect #113: abort() waits for unsent data to drain (Serial.flush()) before releasing the port",
 )
 async def test_abort_does_not_wait_for_unsent_data(paired_link: Link, connect: Connect) -> None:
     """abort() discards buffered data, so a far end that never reads cannot block it."""
@@ -228,7 +228,7 @@ async def test_connection_for_existing_serial_instance(loopback_url: str) -> Non
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Known defect: connection_lost() is called before the serial port is closed",
+    reason="Known defect #112: connection_lost() is called before the serial port is closed",
 )
 async def test_port_is_closed_before_connection_lost_is_called(loopback_url: str) -> None:
     """By the time a protocol hears the connection is lost, the port must be released.

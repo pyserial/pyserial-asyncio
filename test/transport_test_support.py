@@ -188,7 +188,7 @@ async def wait_until_fully_closed(transport: serial_asyncio.SerialTransport) -> 
     """Wait until the transport has released the serial port.
 
     The transport currently calls connection_lost() before it closes the port
-    (see test_port_is_closed_before_connection_lost_is_called), so waiting for
+    (issue #112, test_port_is_closed_before_connection_lost_is_called), so waiting for
     connection_lost() is not enough. Ports are exclusive on Windows, so a port
     still closing would make the next test fail to open it. The transport
     drops its protocol only once the port is closed.
