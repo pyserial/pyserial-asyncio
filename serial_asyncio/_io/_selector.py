@@ -20,6 +20,10 @@ class SelectorIO(SerialIO):
 
     def __init__(self, loop: asyncio.AbstractEventLoop, serial_instance: serial.Serial, client: IOClient) -> None:
         super().__init__(loop, serial_instance, client)
+        # Reads and writes happen only when the event loop reports the port is
+        # ready, and must never block.
+        serial_instance.timeout = 0
+        serial_instance.write_timeout = 0
         self._fd: int = serial_instance.fileno()
         self._reading = False
         self._writing = False

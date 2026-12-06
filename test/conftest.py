@@ -178,11 +178,6 @@ def loopback_url(request: pytest.FixtureRequest) -> Iterator[str]:
     """
     kind = request.param
     if kind == "loop":
-        # Known defect, issue #34. SerialTransport calls fileno(), which loop://
-        # does not support on POSIX. With write_timeout=0, loop:// write() raises
-        # SerialTimeoutException on every platform. Not strict, because tests that
-        # transfer no data already pass. Remove this once #34 is fixed.
-        request.applymarker(pytest.mark.xfail(reason="loop:// cannot transfer data yet (issue #34)", strict=False))
         yield "loop://"
         return
     require_capability(request, kind)

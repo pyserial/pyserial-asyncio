@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 pyserial-asyncio is an async I/O extension for pySerial, providing asyncio support for serial port communication. It requires Python 3.11+ and depends on pySerial.
 
-**Platform Support**: POSIX (Linux, macOS, BSD) and Windows. Windows uses polling-based I/O.
+**Platform Support**: POSIX (Linux, macOS, BSD) and Windows. Windows uses reader and writer threads.
 
 ## Common Commands
 
@@ -67,7 +67,8 @@ The public API is re-exported from `serial_asyncio/__init__.py`, which also hold
 The backend depends on whether the port has a usable file descriptor, not on the platform.
 POSIX ports with one use `SelectorIO` (the event loop's `add_reader()`/`add_writer()`).
 Everything else (all Windows ports, and URL handlers such as `loop://` and `rfc2217://`) uses
-`PollingIO`, which polls with `call_later`; this is being replaced by reader and writer threads.
+`ThreadedIO`: blocking reads on a reader thread and blocking writes on a writer thread, with results
+handed to the event loop by `call_soon_threadsafe()`.
 A backend may hold accepted bytes that are not yet written; `pending_size()` reports them, and
 the transport counts them in its write buffer size so that flow control stays correct.
 

@@ -8,10 +8,10 @@ The backend depends on what the port supports, not on the platform:
 
 - SelectorIO, for POSIX ports with a file descriptor, uses the event loop's
   add_reader() and add_writer().
-- PollingIO, for everything else, polls the port on a timer. This includes
-  every Windows port, whose event loops cannot watch serial handles (the
-  Proactor loop has no add_reader() at all), and URL handlers such as loop://
-  and rfc2217:// that have no file descriptor.
+- ThreadedIO, for everything else, does blocking I/O on a reader thread and
+  a writer thread. This includes every Windows port, whose event loops cannot
+  watch serial handles (the Proactor loop has no add_reader() at all), and URL
+  handlers such as loop:// and rfc2217:// that have no file descriptor.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ import os
 import serial
 
 from serial_asyncio._io._base import IOClient, SerialIO
-from serial_asyncio._io._polling import PollingIO
 from serial_asyncio._io._selector import SelectorIO
+from serial_asyncio._io._threaded import ThreadedIO
 
 __all__ = ["IOClient", "SerialIO", "create_serial_io"]
 
@@ -37,5 +37,5 @@ def create_serial_io(loop: asyncio.AbstractEventLoop, serial_instance: serial.Se
             pass
         else:
             return SelectorIO(loop, serial_instance, client)
-    # On Windows, poll even when fileno() works, as it does for socket://.
-    return PollingIO(loop, serial_instance, client)
+    # On Windows, use threads even when fileno() works, as it does for socket://.
+    return ThreadedIO(loop, serial_instance, client)

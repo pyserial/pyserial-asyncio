@@ -84,6 +84,10 @@ class SerialIO(abc.ABC):
     def stop_writing(self) -> None:
         """Stop calling the client's _io_write_ready()."""
 
+    def clear_input(self) -> None:
+        """Discard input that has been received but not yet passed to the client."""
+        self._serial.reset_input_buffer()
+
     def discard_output(self) -> None:
         """Discard output that has not been sent yet, ending any wait for it to drain.
 

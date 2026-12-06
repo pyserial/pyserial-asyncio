@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import gc
-import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
@@ -177,15 +176,6 @@ async def test_writing_a_non_buffer_raises_type_error(paired_link: Link, connect
 # Flow control
 
 
-@pytest.mark.xfail(
-    sys.platform == "win32",
-    strict=True,
-    reason=(
-        "Known defect #114 on Windows: with write_timeout=0, pyserial's win32 write() starts an "
-        "overlapped write and reports every byte as written, so data never queues in the "
-        "transport and pause_writing() is never called"
-    ),
-)
 async def test_flow_control_pauses_and_resumes_writing(paired_link: Link, connect: Connect) -> None:
     """With the far end not reading, writes back up until the protocol is paused."""
     transport, protocol = await connect(paired_link.url)

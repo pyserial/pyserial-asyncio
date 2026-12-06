@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from typing import Any
 
 import serial
@@ -46,12 +45,6 @@ class SerialTransport(asyncio.Transport):
         self._write_buffer: list[bytes | bytearray | memoryview] = []
         self._set_write_buffer_limits()
 
-        # Asynchronous I/O requires non-blocking devices
-        self._serial.timeout = 0
-        # Best effort: not supported by all Serial implementations, e.g. rfc2217://
-        with contextlib.suppress(NotImplementedError):
-            self._serial.write_timeout = 0
-
         self._io = create_serial_io(self._loop, serial_instance, self)
 
         # These two callbacks will be enqueued in a FIFO queue by asyncio
@@ -87,7 +80,7 @@ class SerialTransport(asyncio.Transport):
         Useful for resetting state when dealing with noisy serial devices.
         """
         if self._serial is not None:
-            self._serial.reset_input_buffer()
+            self._io.clear_input()
 
     def __repr__(self) -> str:
         return f'{self.__class__.__name__}({self.loop}, {self._protocol}, {self.serial})'
@@ -143,7 +136,8 @@ class SerialTransport(asyncio.Transport):
                 return
 
             if n == len(data):
-                # All data written immediately, no need for async writer
+                # The backend took all the data, but may still be sending it.
+                self._maybe_pause_protocol()
                 return
 
             if n > 0:
