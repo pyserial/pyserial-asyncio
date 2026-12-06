@@ -198,7 +198,7 @@ class SerialTransport(asyncio.Transport):
         return self._protocol
 
     def set_protocol(self, protocol):
-        """Set a new protocol.""".
+        """Set a new protocol."""
         self._protocol = protocol
 
     def flush(self):
