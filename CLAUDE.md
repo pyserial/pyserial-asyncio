@@ -20,10 +20,13 @@ uv sync
 uv run pytest test/ -v
 ```
 
-### Run tests with a physical serial device (loopback)
+### Run tests with real serial ports
 ```bash
-uv run pytest test/ -v --serial-port=/dev/ttyUSB0
+uv run pytest test/ -v --serial-port=/dev/ttyUSB0          # one port with TX wired to RX
+uv run pytest test/ -v --serial-port-pair=COM10,COM11      # two connected ports
 ```
+Tests select serial links by host capability (`pty`, `port-pair`, `loopback-port`) through fixtures in
+`test/conftest.py`, never by platform. See DEVELOPER.rst. Known defects are strict `xfail`s.
 
 ### Type checking
 ```bash

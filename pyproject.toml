@@ -100,10 +100,15 @@ select = [
     "RUF",    # ruff-specific rules
 ]
 
+[tool.ruff.lint.isort]
+known-local-folder = ["transport_test_support"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["test"]
+# Lets tests import their helper modules. Never add the repository root here.
+pythonpath = ["test"]
 addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib"]
 
 [tool.mypy]

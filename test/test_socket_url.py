@@ -4,38 +4,20 @@
 # (C) 2016 pySerial-team
 #
 # SPDX-License-Identifier:    BSD-3-Clause
-"""\
-Test asyncio related functionality.
+"""Connections to socket:// URLs.
 
-To run from the command line with a specific port with a loop-back
-device connected, use:
-
-  $ cd pyserial-asyncio
-  $ uv run pytest test/ -v
-
-Or with a specific serial device:
-
-  $ uv run pytest test/ -v --serial-port=/dev/ttyUSB0
-
+create_serial_connection() hands socket:// URLs to asyncio's own TCP
+transport, so these tests exercise that path rather than SerialTransport.
+test_transport.py covers SerialTransport.
 """
 
 import asyncio
-import os
 
 import pytest
 
 import serial_asyncio
 
 HOST = '127.0.0.1'
-_PORT = 8888
-PORT = f'socket://{HOST}:{_PORT}'
-
-
-@pytest.fixture
-def serial_port(request):
-    """Get serial port from command line or default to socket."""
-    port = request.config.getoption("--serial-port")
-    return port if port else PORT
 
 
 class EchoProtocol(asyncio.Protocol):
@@ -85,16 +67,14 @@ class OutputProtocol(asyncio.Protocol):
 
 @pytest.fixture
 async def echo_server():
-    """Create an echo server for socket:// tests."""
-    server = await asyncio.get_running_loop().create_server(
-        EchoProtocol, HOST, _PORT
-    )
-    yield server
+    """Start an echo server on a free port, and return its socket:// URL."""
+    server = await asyncio.get_running_loop().create_server(EchoProtocol, HOST, 0)
+    port = server.sockets[0].getsockname()[1]
+    yield f'socket://{HOST}:{port}'
     server.close()
     await server.wait_closed()
 
 
-@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
 class TestCreateSerialConnection:
     """Tests for create_serial_connection without loop parameter."""
 
@@ -107,7 +87,7 @@ class TestCreateSerialConnection:
 
         await serial_asyncio.create_serial_connection(
             lambda: protocol,
-            PORT,
+            echo_server,
             baudrate=115200
         )
 
@@ -124,7 +104,7 @@ class TestCreateSerialConnection:
 
         transport, _ = await serial_asyncio.create_serial_connection(
             lambda: protocol,
-            PORT,
+            echo_server,
             baudrate=115200
         )
 
@@ -136,7 +116,6 @@ class TestCreateSerialConnection:
         await asyncio.wait_for(done.wait(), timeout=5.0)
 
 
-@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
 class TestConnectionForSerial:
     """Tests for connection_for_serial without loop parameter."""
 
@@ -150,7 +129,7 @@ class TestConnectionForSerial:
         protocol = OutputProtocol(TEXT, done)
 
         # Create a serial instance manually
-        serial_instance = serial.serial_for_url(PORT, baudrate=115200)
+        serial_instance = serial.serial_for_url(echo_server, baudrate=115200)
 
         await serial_asyncio.connection_for_serial(
             lambda: protocol,
@@ -163,7 +142,6 @@ class TestConnectionForSerial:
         assert protocol.actions == ['open', 'close']
 
 
-@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
 class TestOpenSerialConnection:
     """Tests for open_serial_connection (StreamReader/StreamWriter API)."""
 
@@ -171,7 +149,7 @@ class TestOpenSerialConnection:
     async def test_stream_api(self, echo_server):
         """Test open_serial_connection returns reader/writer."""
         reader, writer = await serial_asyncio.open_serial_connection(
-            url=PORT,
+            url=echo_server,
             baudrate=115200
         )
 
@@ -188,7 +166,6 @@ class TestOpenSerialConnection:
         # Note: await writer.wait_closed() may not be available on all transports
 
 
-@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
 class TestSerialTransport:
     """Tests for SerialTransport methods."""
 
@@ -200,7 +177,7 @@ class TestSerialTransport:
 
         transport, _ = await serial_asyncio.create_serial_connection(
             lambda: protocol,
-            PORT,
+            echo_server,
             baudrate=115200
         )
 
@@ -234,7 +211,7 @@ class TestSerialTransport:
 
         transport, _ = await serial_asyncio.create_serial_connection(
             lambda: protocol1,
-            PORT,
+            echo_server,
             baudrate=115200
         )
 
@@ -258,7 +235,6 @@ class TestEagerWrites:
     """Tests for eager write optimization."""
 
     @pytest.mark.asyncio
-    @pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
     async def test_write_immediate_when_buffer_empty(self, echo_server):
         """Test that writes attempt immediate send when buffer is empty."""
         done = asyncio.Event()
@@ -266,7 +242,7 @@ class TestEagerWrites:
 
         transport, _ = await serial_asyncio.create_serial_connection(
             lambda: protocol,
-            PORT,
+            echo_server,
             baudrate=115200
         )
 
@@ -284,7 +260,6 @@ class TestEagerWrites:
         await asyncio.wait_for(done.wait(), timeout=5.0)
 
 
-@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
 class TestClearReadBuffer:
     """Tests for clear_read_buffer method."""
 
@@ -296,7 +271,7 @@ class TestClearReadBuffer:
 
         transport, _ = await serial_asyncio.create_serial_connection(
             lambda: protocol,
-            PORT,
+            echo_server,
             baudrate=115200
         )
 
@@ -311,7 +286,6 @@ class TestClearReadBuffer:
         await asyncio.wait_for(done.wait(), timeout=5.0)
 
 
-@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
 class TestReadWithTimeout:
     """Tests for read_with_timeout utility function."""
 
@@ -319,7 +293,7 @@ class TestReadWithTimeout:
     async def test_read_with_timeout_success(self, echo_server):
         """Test read_with_timeout when data is available."""
         reader, writer = await serial_asyncio.open_serial_connection(
-            url=PORT,
+            url=echo_server,
             baudrate=115200
         )
 
@@ -337,7 +311,7 @@ class TestReadWithTimeout:
     async def test_read_with_timeout_partial(self, echo_server):
         """Test read_with_timeout returns partial data on timeout."""
         reader, writer = await serial_asyncio.open_serial_connection(
-            url=PORT,
+            url=echo_server,
             baudrate=115200
         )
 
@@ -354,6 +328,3 @@ class TestReadWithTimeout:
 
         writer.close()
 
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])

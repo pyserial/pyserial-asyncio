@@ -16,9 +16,40 @@ Run the checks that CI runs::
     uv run mypy
     uv run pytest -v
 
-To also run the tests against a serial port with a loop-back connection::
+Test capabilities
+-----------------
 
-    uv run pytest -v --serial-port=/dev/ttyUSB0
+The tests choose serial links by what the host can provide, not by
+platform. A test whose capability is missing is skipped, and the report
+gives the reason. The pytest header lists the capabilities found.
+
+``pty``
+    Pseudo-terminal pairs. Available on Linux, macOS and other POSIX hosts.
+
+``port-pair``
+    Two real serial ports connected to each other: two USB-serial adapters
+    joined by a null-modem cable, or a virtual pair such as com0com on
+    Windows::
+
+        uv run pytest --serial-port-pair=COM10,COM11
+
+``loopback-port``
+    One real serial port with TX wired to RX::
+
+        uv run pytest --serial-port=/dev/ttyUSB0
+
+The ports can also be set with the ``SERIAL_ASYNCIO_TEST_PORT_PAIR`` and
+``SERIAL_ASYNCIO_TEST_PORT`` environment variables. To make a missing
+capability fail the run instead of skipping tests, list it in
+``SERIAL_ASYNCIO_REQUIRE_CAPABILITIES`` (comma separated). CI does this,
+so a runner that loses a capability cannot quietly stop testing it.
+
+On Windows, ``.github/scripts/install-com0com.ps1`` installs com0com and
+creates a port pair. CI uses it on the Windows runners. It installs a
+kernel driver, so run it elevated, and only on machines meant for testing.
+
+Known defects are marked ``xfail(strict=True)`` with a reason, so fixing one
+makes its test report as an unexpected pass until the marker is removed.
 
 ``uv run`` tests an editable install of the source tree. CI instead tests
 the built wheel in a fresh environment, so that it checks what users will
