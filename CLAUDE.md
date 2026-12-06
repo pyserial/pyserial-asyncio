@@ -45,8 +45,12 @@ uv build
 
 ### Build documentation
 ```bash
-cd documentation && make html
+uv run --group docs sphinx-build -W --keep-going -b html documentation documentation/_build/html
 ```
+The API reference is generated from the docstrings (Google style, rendered by napoleon). Complete
+programs shown in the docs live in `examples/` and are included with `literalinclude`;
+`test/test_examples.py` runs them. `test/test_documentation_code.py` compiles every
+`.. code-block:: python` in the README and docs, and runs those that call `asyncio.run()`.
 
 ## Architecture
 

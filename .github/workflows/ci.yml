@@ -26,6 +26,15 @@ jobs:
       - name: Mypy
         run: uv run --no-dev --group lint mypy
 
+  docs:
+    name: Build documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
+      - name: Sphinx, with warnings as errors
+        run: uv run --no-dev --group docs sphinx-build -W --keep-going -b html documentation documentation/_build/html
+
   build:
     name: Build distributions
     runs-on: ubuntu-latest

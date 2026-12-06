@@ -129,7 +129,7 @@ async def open_serial_connection(
             ``baudrate=115200``.
 
     Returns:
-        A :class:`asyncio.StreamReader` and a :class:`asyncio.StreamWriter`.
+        An :class:`asyncio.StreamReader` and an :class:`asyncio.StreamWriter`.
 
     Raises:
         serial.SerialException: If the port cannot be opened.
