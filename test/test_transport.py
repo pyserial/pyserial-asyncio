@@ -125,6 +125,55 @@ async def test_far_end_receives_written_data(paired_link: Link, connect: Connect
 
 
 # ---------------------------------------------------------------------------
+# Write buffers (from #111)
+
+
+async def _assert_far_end_receives(link: Link, expected: bytes) -> None:
+    assert await asyncio.to_thread(read_exactly, link.peer, len(expected)) == expected
+
+
+async def test_bytearray_can_be_cleared_after_write(paired_link: Link, connect: Connect) -> None:
+    transport, _ = await connect(paired_link.url)
+    data = bytearray(b"command")
+    transport.write(data)
+    data.clear()
+    await _assert_far_end_receives(paired_link, b"command")
+
+
+async def test_memoryview_target_can_be_changed_after_write(paired_link: Link, connect: Connect) -> None:
+    transport, _ = await connect(paired_link.url)
+    data = bytearray(b"command")
+    transport.write(memoryview(data))
+    data[:] = b"changed"
+    await _assert_far_end_receives(paired_link, b"command")
+
+
+async def test_empty_writes_are_ignored(paired_link: Link, connect: Connect) -> None:
+    transport, protocol = await connect(paired_link.url)
+    for data in (b"", bytearray(), memoryview(b"")):
+        transport.write(data)
+        await asyncio.sleep(0.02)
+    transport.write(b"command")
+    await _assert_far_end_receives(paired_link, b"command")
+    assert not protocol.lost.done()
+
+
+async def test_multiple_writes_keep_their_order(paired_link: Link, connect: Connect) -> None:
+    transport, _ = await connect(paired_link.url)
+    for data in (b"one", bytearray(b"two"), memoryview(b"three")):
+        transport.write(data)
+    await _assert_far_end_receives(paired_link, b"onetwothree")
+
+
+async def test_writing_a_non_buffer_raises_type_error(paired_link: Link, connect: Connect) -> None:
+    transport, _ = await connect(paired_link.url)
+    with pytest.raises(TypeError):
+        transport.write(7)  # type: ignore[arg-type]
+    transport.write(b"command")
+    await _assert_far_end_receives(paired_link, b"command")
+
+
+# ---------------------------------------------------------------------------
 # Flow control
 
 
