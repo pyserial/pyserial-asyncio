@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # pySerial-asyncio documentation build configuration file, created by
 # sphinx-quickstart on Tue Jul 21 00:27:45 2009.
@@ -11,7 +10,6 @@
 # All configuration values have a default; values that are commented out
 # serve to show the default.
 
-import sys, os
 import pathlib
 import re
 
@@ -58,8 +56,8 @@ source_suffix = '.rst'
 master_doc = 'index'
 
 # General information about the project.
-project = u'pySerial-asyncio'
-copyright = u'2015-2021, pySerial-team'
+project = 'pySerial-asyncio'
+copyright = '2015-2021, pySerial-team'
 
 # The version info for the project you're documenting, acts as replacement for
 # |version| and |release|, also used in various other places throughout the
@@ -193,8 +191,8 @@ html_static_path = ['_static']
 # Grouping the document tree into LaTeX files. List of tuples
 # (source start file, target name, title, author, documentclass [howto/manual]).
 latex_documents = [
-  ('index', 'pySerial-asyncio.tex', u'pySerial-asyncio Documentation',
-   u'pySerial-team', 'manual'),
+  ('index', 'pySerial-asyncio.tex', 'pySerial-asyncio Documentation',
+   'pySerial-team', 'manual'),
 ]
 
 # The name of an image file (relative to this directory) to place at the top of

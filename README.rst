@@ -46,7 +46,7 @@ Documentation
 =============
 
 - Documentation: https://pyserial-asyncio.readthedocs.io/en/latest/
-- Download Page: https://pypi.python.org/pypi/pyserial-asyncio
+- Download Page: https://pypi.org/project/pyserial-asyncio/
 - Project Homepage: https://github.com/pyserial/pyserial-asyncio
 
 Migration from 0.x
@@ -57,9 +57,9 @@ See `MIGRATION.md`_ for upgrading from pyserial-asyncio 0.x to 1.0.
 .. _MIGRATION.md: MIGRATION.md
 
 
-.. |build-status| image:: https://travis-ci.org/pyserial/pyserial-asyncio.svg?branch=master
-   :target: https://travis-ci.org/pyserial/pyserial-asyncio
+.. |build-status| image:: https://github.com/pyserial/pyserial-asyncio/actions/workflows/ci.yml/badge.svg?branch=master
+   :target: https://github.com/pyserial/pyserial-asyncio/actions/workflows/ci.yml
    :alt: Build status
 .. |docs| image:: https://readthedocs.org/projects/pyserial-asyncio/badge/?version=latest
-   :target: http://pyserial-asyncio.readthedocs.io/
+   :target: https://pyserial-asyncio.readthedocs.io/
    :alt: Documentation
