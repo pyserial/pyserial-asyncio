@@ -12,7 +12,7 @@ jobs:
     name: Check the tag matches the package version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: |
           version=$(sed -n "s/^__version__ = '\(.*\)'$/\1/p" serial_asyncio/__init__.py)
           if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
@@ -35,7 +35,7 @@ jobs:
     permissions:
       id-token: write  # Required for PyPI trusted publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/

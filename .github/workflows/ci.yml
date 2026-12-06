@@ -19,8 +19,8 @@ jobs:
     name: Lint and type check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - name: Ruff
         run: uv run --no-dev --group lint ruff check
       - name: Mypy
@@ -30,14 +30,14 @@ jobs:
     name: Build distributions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - name: Build sdist and wheel
         # uv builds the wheel from the sdist, so this also checks the sdist is complete
         run: uv build
       - name: Check distribution metadata
         run: uvx twine check --strict dist/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -60,9 +60,9 @@ jobs:
       # Makes the test suite fail if serial_asyncio is imported from the source tree
       SERIAL_ASYNCIO_REQUIRE_INSTALLED: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
