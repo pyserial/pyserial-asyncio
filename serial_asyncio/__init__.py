@@ -22,3 +22,9 @@ __all__ = [
     "open_serial_connection",
     "read_with_timeout",
 ]
+
+# Present the public API as belonging to this package, not to the private
+# modules that implement it, in documentation, reprs and tracebacks.
+for _name in __all__:
+    globals()[_name].__module__ = __name__
+del _name
