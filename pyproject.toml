@@ -75,7 +75,6 @@ include = [
     "/serial_asyncio",
     "/test",
     "/documentation",
-    "/CHANGES.rst",
     "/CONTRIBUTING.rst",
     "/CREDITS.rst",
     "/LICENSE.txt",
