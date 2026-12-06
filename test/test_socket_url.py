@@ -328,3 +328,28 @@ class TestReadWithTimeout:
 
         writer.close()
 
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known defect #117: a socket:// URL opens two TCP connections and leaks the first",
+)
+async def test_socket_url_opens_a_single_connection():
+    """create_serial_connection() with a socket:// URL connects to the server once."""
+    connection_count = 0
+
+    class Counting(asyncio.Protocol):
+        def connection_made(self, transport):
+            nonlocal connection_count
+            connection_count += 1
+
+    server = await asyncio.get_running_loop().create_server(Counting, HOST, 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        transport, _ = await serial_asyncio.create_serial_connection(asyncio.Protocol, f'socket://{HOST}:{port}')
+        await asyncio.sleep(0.2)
+        transport.close()
+        transport.serial.close()
+        assert connection_count == 1
+    finally:
+        server.close()
+        await server.wait_closed()

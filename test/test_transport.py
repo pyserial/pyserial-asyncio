@@ -11,6 +11,7 @@ from the host's capabilities. Tests do not check the platform.
 from __future__ import annotations
 
 import asyncio
+import gc
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 
@@ -31,7 +32,7 @@ from transport_test_support import (
     wait_until_fully_closed,
 )
 
-Connect = Callable[[str], Awaitable[tuple[serial_asyncio.SerialTransport, RecordingProtocol]]]
+Connect = Callable[..., Awaitable[tuple[serial_asyncio.SerialTransport, RecordingProtocol]]]
 
 
 @pytest.fixture
@@ -43,9 +44,11 @@ async def connect(far_ends: list[Peer]) -> AsyncIterator[Connect]:
     """
     opened: list[tuple[serial_asyncio.SerialTransport, RecordingProtocol]] = []
 
-    async def _connect(url: str) -> tuple[serial_asyncio.SerialTransport, RecordingProtocol]:
+    async def _connect(
+        url: str, protocol_factory: type[RecordingProtocol] = RecordingProtocol
+    ) -> tuple[serial_asyncio.SerialTransport, RecordingProtocol]:
         transport, protocol = await serial_asyncio.create_serial_connection(
-            RecordingProtocol, url, baudrate=BAUDRATE
+            protocol_factory, url, baudrate=BAUDRATE
         )
         assert isinstance(transport, serial_asyncio.SerialTransport)
         assert isinstance(protocol, RecordingProtocol)
@@ -164,6 +167,28 @@ async def test_pause_and_resume_reading(paired_link: Link, connect: Connect) -> 
     assert await protocol.wait_for_received(9) == b"held back"
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known defect #116: pause_reading() called from connection_made() is undone straight away",
+)
+async def test_pause_reading_in_connection_made_is_honoured(paired_link: Link, connect: Connect) -> None:
+    """A protocol can start paused by calling pause_reading() from connection_made()."""
+
+    class StartsPaused(RecordingProtocol):
+        def connection_made(self, transport: asyncio.BaseTransport) -> None:
+            super().connection_made(transport)
+            assert isinstance(transport, asyncio.ReadTransport)
+            transport.pause_reading()
+
+    transport, protocol = await connect(paired_link.url, StartsPaused)
+    await asyncio.to_thread(paired_link.peer.write, b"early")
+    await asyncio.sleep(0.3)
+    received_while_paused = bytes(protocol.received)
+    transport.resume_reading()
+    assert await protocol.wait_for_received(5) == b"early"
+    assert received_while_paused == b""
+
+
 # ---------------------------------------------------------------------------
 # Closing
 
@@ -211,6 +236,25 @@ async def test_writes_after_close_are_ignored(loopback_url: str, connect: Connec
     transport.write(b"ignored")
     assert await asyncio.wait_for(protocol.lost, TIMEOUT) is None
     assert protocol.received == b""
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known defect #115: close() followed by abort() calls connection_lost() twice and then fails",
+)
+async def test_close_then_abort_reports_connection_lost_once(loopback_url: str, connect: Connect) -> None:
+    """Closing a transport again while it is closing must not report the loss twice."""
+    errors: list[dict[str, object]] = []
+    asyncio.get_running_loop().set_exception_handler(lambda loop, context: errors.append(context))
+    transport, protocol = await connect(loopback_url)
+    transport.close()
+    transport.abort()
+    await asyncio.wait_for(protocol.lost, TIMEOUT)
+    await wait_until_fully_closed(transport)
+    await asyncio.sleep(0.2)  # Let any second connection_lost() task finish
+    gc.collect()  # Report exceptions from tasks nobody awaited
+    assert protocol.events == ["made", "lost"]
+    assert [context.get("message") for context in errors] == []
 
 
 # ---------------------------------------------------------------------------
@@ -268,6 +312,23 @@ async def test_transport_introspection(loopback_url: str, connect: Connect) -> N
     assert not transport.is_closing()
     assert not transport.can_write_eof()
     assert "SerialTransport" in repr(transport)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=NotImplementedError,
+    reason="Known defect #118: SerialTransport does not implement is_reading() or get_write_buffer_limits()",
+)
+async def test_standard_transport_state_queries(loopback_url: str, connect: Connect) -> None:
+    """is_reading() and get_write_buffer_limits() are part of the asyncio transport API."""
+    transport, _ = await connect(loopback_url)
+    assert transport.is_reading()
+    transport.pause_reading()
+    assert not transport.is_reading()
+    transport.resume_reading()
+    assert transport.is_reading()
+    transport.set_write_buffer_limits(high=1000, low=100)
+    assert transport.get_write_buffer_limits() == (100, 1000)
 
 
 async def test_set_protocol_redirects_callbacks(loopback_url: str, connect: Connect) -> None:

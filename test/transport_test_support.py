@@ -152,8 +152,11 @@ class RecordingProtocol(asyncio.Protocol):
         self._data_arrived.set()
 
     def connection_lost(self, exc: Exception | None) -> None:
+        # Record every call, so that tests can detect duplicates, but only
+        # resolve the future once
         self.events.append("lost")
-        self.lost.set_result(exc)
+        if not self.lost.done():
+            self.lost.set_result(exc)
 
     def pause_writing(self) -> None:
         self.events.append("pause_writing")
