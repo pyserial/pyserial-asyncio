@@ -2,9 +2,13 @@
  Appendix
 ==========
 
+.. include:: ../CREDITS.rst
+    :start-line: 4
+
+
 License
 =======
-Copyright (c) 2015-2021 pySerial-team (see CREDITS.rst)
+Copyright (c) 2015-2026 pySerial-team (see the credits above)
 All Rights Reserved.
 
 Redistribution and use in source and binary forms, with or without

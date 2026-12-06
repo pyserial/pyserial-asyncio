@@ -1,11 +1,29 @@
-**/__pycache__
-*.pyc
-*.pyo
-documentation/_build
-build
-dist
-*.egg-info
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
 
-/MANIFEST
+# Tooling
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
 
-.idea
+# Documentation
+documentation/_build/
+
+# Notes and scripts specific to a developer's own machines
+docs/local/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+
+# Not tracked: a lock generated locally records the developer's configured package index.
+uv.lock

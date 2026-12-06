@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']  # Every branch, but not tags
+  pull_request:
+  workflow_dispatch:
+  workflow_call:  # Used by release.yml, which publishes the distributions tested here
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
+      - name: Ruff
+        run: uv run --no-dev --group lint ruff check
+      - name: Mypy
+        run: uv run --no-dev --group lint mypy
+
+  docs:
+    name: Build documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
+      - name: Sphinx, with warnings as errors
+        run: uv run --no-dev --group docs sphinx-build -W --keep-going -b html documentation documentation/_build/html
+
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
+      - name: Build sdist and wheel
+        # uv builds the wheel from the sdist, so this also checks the sdist is complete
+        run: uv build
+      - name: Check distribution metadata
+        run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  test:
+    name: Test wheel (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Outside the checkout, so the environment is separate from the source tree
+      TEST_VENV_DIRPATH: ../test-venv
+      # Makes the test suite fail if serial_asyncio is imported from the source tree
+      SERIAL_ASYNCIO_REQUIRE_INSTALLED: "1"
+      # Serial links each runner must provide. Without them the tests would only skip.
+      SERIAL_ASYNCIO_REQUIRE_CAPABILITIES: ${{ matrix.os == 'windows-latest' && 'port-pair' || 'pty' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
+      - name: Create a virtual serial port pair (com0com)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./.github/scripts/install-com0com.ps1 -PortA COM10 -PortB COM11
+          "SERIAL_ASYNCIO_TEST_PORT_PAIR=COM10,COM11" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Install the wheel and test dependencies into a fresh environment
+        run: |
+          uv venv --python "${{ matrix.python-version }}" "$TEST_VENV_DIRPATH"
+          uv pip install --python "$TEST_VENV_DIRPATH" dist/*.whl --group test
+      - name: Run tests against the installed wheel
+        run: |
+          if [ -d "$TEST_VENV_DIRPATH/Scripts" ]; then
+            bin_dirpath="$TEST_VENV_DIRPATH/Scripts"
+          else
+            bin_dirpath="$TEST_VENV_DIRPATH/bin"
+          fi
+          "$bin_dirpath/pytest" -v
