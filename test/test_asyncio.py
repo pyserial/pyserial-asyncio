@@ -21,26 +21,14 @@ Or with a specific serial device:
 
 import asyncio
 import os
-import sys
 
 import pytest
 
 import serial_asyncio
 
-
 HOST = '127.0.0.1'
 _PORT = 8888
 PORT = f'socket://{HOST}:{_PORT}'
-
-
-def pytest_addoption(parser):
-    """Add command line option for serial port."""
-    parser.addoption(
-        "--serial-port",
-        action="store",
-        default=None,
-        help="Serial port to use for testing (e.g., /dev/ttyUSB0)"
-    )
 
 
 @pytest.fixture
@@ -117,7 +105,7 @@ class TestCreateSerialConnection:
         done = asyncio.Event()
         protocol = OutputProtocol(TEXT, done)
 
-        transport, _ = await serial_asyncio.create_serial_connection(
+        await serial_asyncio.create_serial_connection(
             lambda: protocol,
             PORT,
             baudrate=115200
@@ -164,7 +152,7 @@ class TestConnectionForSerial:
         # Create a serial instance manually
         serial_instance = serial.serial_for_url(PORT, baudrate=115200)
 
-        transport, _ = await serial_asyncio.connection_for_serial(
+        await serial_asyncio.connection_for_serial(
             lambda: protocol,
             serial_instance
         )

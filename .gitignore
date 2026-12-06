@@ -9,3 +9,5 @@ dist
 /MANIFEST
 
 .idea
+# Not tracked: a lock generated locally records the developer's configured package index.
+uv.lock

@@ -12,7 +12,7 @@ pyserial-asyncio is an async I/O extension for pySerial, providing asyncio suppo
 
 ### Install for development
 ```bash
-uv sync --extra dev
+uv sync
 ```
 
 ### Run tests
@@ -27,12 +27,12 @@ uv run pytest test/ -v --serial-port=/dev/ttyUSB0
 
 ### Type checking
 ```bash
-uv run mypy serial_asyncio/
+uv run mypy
 ```
 
 ### Lint
 ```bash
-uv run ruff check serial_asyncio/
+uv run ruff check
 ```
 
 ### Build package

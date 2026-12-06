@@ -41,13 +41,28 @@ Documentation = "https://pyserial-asyncio.readthedocs.io"
 Repository = "https://github.com/pyserial/pyserial-asyncio"
 Issues = "https://github.com/pyserial/pyserial-asyncio/issues"
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=7.0",
-    "pytest-asyncio>=0.23",
-    "ruff>=0.1",
-    "mypy>=1.0",
+[dependency-groups]
+test = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5.0",
 ]
+lint = [
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-pyserial>=3.5",
+]
+docs = [
+    "sphinx>=7.0",
+    "sphinx-rtd-theme>=2.0",
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "lint" },
+]
+
+[tool.uv]
+default-groups = ["dev"]
 
 [tool.hatch.version]
 path = "serial_asyncio/__init__.py"
@@ -55,19 +70,44 @@ path = "serial_asyncio/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["serial_asyncio"]
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/serial_asyncio",
+    "/test",
+    "/documentation",
+    "/CHANGES.rst",
+    "/CONTRIBUTING.rst",
+    "/CREDITS.rst",
+    "/LICENSE.txt",
+    "/MIGRATION.md",
+    "/README.rst",
+]
+exclude = ["/documentation/_build"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
-ignore = ["E265", "E126", "E241"]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "UP",     # pyupgrade
+    "B",      # flake8-bugbear
+    "SIM",    # flake8-simplify
+    "ASYNC",  # flake8-async
+    "RUF",    # ruff-specific rules
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["test"]
+addopts = ["--strict-markers", "--strict-config"]
 
 [tool.mypy]
 python_version = "3.11"
-warn_return_any = true
-warn_unused_configs = true
+strict = true
+files = ["serial_asyncio"]
