@@ -11,14 +11,17 @@ module. That never exposes the package source, which lives outside test/.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import select
+import socket
 import threading
 import time
 from dataclasses import dataclass
 from typing import Protocol
 
 import serial
+import serial.rfc2217
 
 import serial_asyncio
 
@@ -111,6 +114,63 @@ class FarEndPump:
         self._thread.join(timeout=5.0)
 
 
+class Rfc2217LoopbackServer:
+    """An RFC 2217 server, on a local TCP port, in front of a loop:// port.
+
+    Serves one client. Whatever the client writes comes back to it, so
+    rfc2217://127.0.0.1:PORT behaves as a loopback link.
+    """
+
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.url = f"rfc2217://127.0.0.1:{self._listener.getsockname()[1]}"
+        self._stop = threading.Event()
+        self._client: socket.socket | None = None
+        self._thread = threading.Thread(target=self._serve, name="rfc2217-server", daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        try:
+            client, _ = self._listener.accept()
+        except OSError:  # Closed before a client connected
+            return
+        self._client = client
+        port = serial.serial_for_url("loop://", timeout=0.05)
+
+        class Connection:
+            write = client.sendall
+
+        manager = serial.rfc2217.PortManager(port, Connection())
+
+        def port_to_network() -> None:
+            with contextlib.suppress(OSError):
+                while not self._stop.is_set():
+                    data = port.read(port.in_waiting or 1)
+                    if data:
+                        client.sendall(b"".join(manager.escape(data)))
+
+        sender = threading.Thread(target=port_to_network, name="rfc2217-server-sender", daemon=True)
+        sender.start()
+        with contextlib.suppress(OSError):
+            while not self._stop.is_set():
+                data = client.recv(4096)
+                if not data:
+                    break
+                port.write(b"".join(manager.filter(data)))
+        self._stop.set()
+        sender.join(timeout=5.0)
+        port.close()
+        client.close()
+
+    def close(self) -> None:
+        self._stop.set()
+        self._listener.close()
+        if self._client is not None:
+            with contextlib.suppress(OSError):
+                self._client.shutdown(socket.SHUT_RDWR)
+        self._thread.join(timeout=5.0)
+
+
 @dataclass
 class Link:
     """A serial link: the URL the code under test opens, and the far end, if any.
@@ -171,20 +231,28 @@ class RecordingProtocol(asyncio.Protocol):
         Fails at once if the connection is lost first, instead of waiting for
         the timeout.
         """
-        async with asyncio.timeout(within):
-            while len(self.received) < size:
-                if self.lost.done():
-                    raise AssertionError(
-                        f"connection lost ({self.lost.result()!r}) after receiving "
-                        f"{len(self.received)} of {size} bytes"
-                    )
-                self._data_arrived.clear()
-                data_arrived = asyncio.ensure_future(self._data_arrived.wait())
-                try:
-                    await asyncio.wait([data_arrived, self.lost], return_when=asyncio.FIRST_COMPLETED)
-                finally:
-                    data_arrived.cancel()
+        try:
+            async with asyncio.timeout(within):
+                await self._wait_for_size(size)
+        except TimeoutError:
+            raise AssertionError(
+                f"received {len(self.received)} of {size} bytes within {within} s: {bytes(self.received[:64])!r}"
+            ) from None
         return bytes(self.received)
+
+    async def _wait_for_size(self, size: int) -> None:
+        while len(self.received) < size:
+            if self.lost.done():
+                raise AssertionError(
+                    f"connection lost ({self.lost.result()!r}) after receiving "
+                    f"{len(self.received)} of {size} bytes"
+                )
+            self._data_arrived.clear()
+            data_arrived = asyncio.ensure_future(self._data_arrived.wait())
+            try:
+                await asyncio.wait([data_arrived, self.lost], return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                data_arrived.cancel()
 
 
 async def wait_until_fully_closed(transport: serial_asyncio.SerialTransport) -> None:
