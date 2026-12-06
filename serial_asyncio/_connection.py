@@ -69,7 +69,6 @@ async def create_serial_connection(
         )
 
         # To maintain API compatibility, add attributes to socket transport
-        transport.flush = lambda: None  # type: ignore[attr-defined]
         transport.loop = loop  # type: ignore[attr-defined]
         transport.serial = serial_instance  # type: ignore[attr-defined]
         transport._extra["serial"] = serial_instance  # type: ignore[attr-defined]

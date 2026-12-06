@@ -45,6 +45,8 @@ class SerialTransport(asyncio.Transport):
         self._reading_paused = False
         self._write_buffer: list[bytes | bytearray | memoryview] = []
         self._set_write_buffer_limits()
+        # Futures of drain_output() calls waiting for the write buffer to empty.
+        self._drain_waiters: list[asyncio.Future[None]] = []
 
         self._io = create_serial_io(self._loop, serial_instance, self)
 
@@ -235,11 +237,38 @@ class SerialTransport(asyncio.Transport):
         """Set a new protocol."""
         self._protocol = protocol  # type: ignore[assignment]
 
-    def flush(self) -> None:
-        """Clear output buffer and stop any more data being written."""
+    def reset_output_buffer(self) -> None:
+        """Discard all data that has been written to the transport but not yet sent.
+
+        This includes data in the transport's write buffer and data already
+        passed on to the serial port's output buffer, as with pySerial's
+        Serial.reset_output_buffer(). Data written afterwards is sent as
+        normal.
+        """
+        if self._closing:
+            return
         self._io.stop_writing()
         self._write_buffer.clear()
+        self._io.discard_output()
         self._maybe_resume_protocol()
+
+    async def drain_output(self) -> None:
+        """Wait until all data written to the transport has been sent out of the serial port.
+
+        Waits for the transport's write buffer to empty, and then, like
+        pySerial's Serial.flush(), for the port's own output buffer to drain.
+        Unlike StreamWriter.drain(), which waits only until the write buffer
+        is below its high water mark, this waits for every byte to be sent.
+
+        Raises ConnectionResetError if the connection is lost first.
+        """
+        if self._connection_lost_task is not None and self._connection_lost_task.done():
+            raise ConnectionResetError("Connection lost")
+        if self.get_write_buffer_size() > 0:
+            waiter = self._loop.create_future()
+            self._drain_waiters.append(waiter)
+            await waiter
+        await self._io.drain()
 
     def _maybe_pause_protocol(self) -> None:
         """To be called whenever the write-buffer size increases.
@@ -268,8 +297,11 @@ class SerialTransport(asyncio.Transport):
         Tests the current write-buffer size against the low water
         mark configured for this transport. If the write-buffer
         size is below the low water mark, the protocol is
-        instructed that is can resume_writing().
+        instructed that is can resume_writing(). If the buffer is
+        empty, drain_output() calls waiting for that are released.
         """
+        if self._drain_waiters and self.get_write_buffer_size() == 0:
+            self._release_drain_waiters(None)
         if (self._protocol_paused and
                 self.get_write_buffer_size() <= self._low_water):
             self._protocol_paused = False
@@ -377,6 +409,15 @@ class SerialTransport(asyncio.Transport):
             self._io.discard_output()
         self._schedule_connection_lost(exc)
 
+    def _release_drain_waiters(self, exc: Exception | None) -> None:
+        waiters, self._drain_waiters = self._drain_waiters, []
+        for waiter in waiters:
+            if not waiter.done():
+                if exc is None:
+                    waiter.set_result(None)
+                else:
+                    waiter.set_exception(exc)
+
     def _schedule_connection_lost(self, exc: Exception | None) -> None:
         """Arrange to close the port and call connection_lost(), only once."""
         if self._connection_lost_task is None:
@@ -398,6 +439,7 @@ class SerialTransport(asyncio.Transport):
             await self._io.close(drain=not self._discard_output)
         finally:
             self._write_buffer.clear()
+            self._release_drain_waiters(ConnectionResetError("Connection lost"))
             try:
                 self._protocol.connection_lost(exc)
             finally:

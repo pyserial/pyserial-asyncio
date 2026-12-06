@@ -96,13 +96,17 @@ class SerialIO(abc.ABC):
         with contextlib.suppress(*OUTPUT_ERRORS):
             self._serial.reset_output_buffer()
 
+    async def drain(self) -> None:
+        """Wait until the port's own output buffer has been sent (Serial.flush())."""
+        with contextlib.suppress(*OUTPUT_ERRORS):
+            await self._run_in_executor(self._serial.flush)
+
     async def close(self, *, drain: bool) -> None:
         """Stop all I/O and close the port, first waiting for output to drain if drain is true."""
         self.stop_reading()
         self.stop_writing()
         if drain:
-            with contextlib.suppress(*OUTPUT_ERRORS):
-                await self._run_in_executor(self._serial.flush)
+            await self.drain()
         await self._run_in_executor(self._serial.close)
 
     async def _run_in_executor(self, func: Callable[[], None]) -> None:

@@ -196,6 +196,60 @@ async def test_flow_control_pauses_and_resumes_writing(paired_link: Link, connec
     assert transport.get_write_buffer_size() == 0
 
 
+async def _read_until_suffix(peer: Peer, suffix: bytes, within: float = 30.0) -> bytes:
+    """Read from the far end until what has arrived ends with suffix."""
+    received = bytearray()
+    async with asyncio.timeout(within):
+        while not received.endswith(suffix):
+            received += await asyncio.to_thread(peer.read, 4096, 0.1)
+    return bytes(received)
+
+
+async def test_reset_output_buffer_discards_unsent_data(paired_link: Link, connect: Connect) -> None:
+    transport, protocol = await connect(paired_link.url)
+    transport.set_write_buffer_limits(high=4096, low=1024)
+    data = payload(1024 * 1024)
+    transport.write(data)
+    await asyncio.sleep(0.2)
+    assert "pause_writing" in protocol.events
+    transport.reset_output_buffer()
+    await asyncio.wait_for(protocol.resumed.wait(), TIMEOUT)
+    assert transport.get_write_buffer_size() == 0
+    transport.write(b"after")
+    received = await _read_until_suffix(paired_link.peer, b"after")
+    assert len(received) < len(data)
+
+
+async def test_drain_output_waits_until_everything_is_sent(paired_link: Link, connect: Connect) -> None:
+    transport, _ = await connect(paired_link.url)
+    data = payload(64 * 1024)
+    far_end = asyncio.create_task(asyncio.to_thread(read_exactly, paired_link.peer, len(data), 60.0))
+    transport.write(data)
+    await asyncio.wait_for(transport.drain_output(), 60.0)
+    assert transport.get_write_buffer_size() == 0
+    assert await far_end == data
+
+
+async def test_drain_output_raises_after_connection_lost(loopback_url: str, connect: Connect) -> None:
+    transport, protocol = await connect(loopback_url)
+    transport.close()
+    await asyncio.wait_for(protocol.lost, TIMEOUT)
+    await wait_until_fully_closed(transport)
+    with pytest.raises(ConnectionResetError):
+        await transport.drain_output()
+
+
+async def test_drain_output_raises_when_aborted(paired_link: Link, connect: Connect) -> None:
+    transport, _ = await connect(paired_link.url)
+    transport.write(payload(1024 * 1024))
+    draining = asyncio.create_task(transport.drain_output())
+    await asyncio.sleep(0.2)
+    assert not draining.done()  # The far end is not reading
+    transport.abort()
+    with pytest.raises(ConnectionResetError):
+        await asyncio.wait_for(draining, TIMEOUT)
+
+
 async def test_pause_and_resume_reading(paired_link: Link, connect: Connect) -> None:
     transport, protocol = await connect(paired_link.url)
     transport.pause_reading()

@@ -84,6 +84,32 @@ reader, writer = await serial_asyncio.open_serial_connection(
 )
 ```
 
+### `SerialTransport.flush()` Removed
+
+In 0.x, `SerialTransport.flush()` discarded the data waiting in the transport's write buffer. pySerial's
+`Serial.flush()` does the opposite: it waits until all output has been sent. To end that confusion,
+`flush()` is gone, and two methods take its place, named after their pySerial counterparts.
+
+- `reset_output_buffer()` discards everything written but not yet sent: the transport's write buffer,
+  and the serial port's output buffer, as `Serial.reset_output_buffer()` does. In 0.x, `flush()` left
+  data in the port's output buffer to be sent.
+- `await drain_output()` waits until everything written has been sent out of the port, as
+  `Serial.flush()` does. It raises `ConnectionResetError` if the connection is lost first.
+
+```python
+# OLD (0.x) - discard unsent data
+transport.flush()
+
+# NEW (1.0)
+transport.reset_output_buffer()
+
+# NEW (1.0) - wait until everything written has been sent
+await transport.drain_output()
+```
+
+Transports for `socket://` URLs are ordinary asyncio socket transports, and no longer have a
+`flush()` that does nothing.
+
 ## New Features
 
 ### Type Annotations

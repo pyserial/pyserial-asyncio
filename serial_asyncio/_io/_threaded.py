@@ -204,8 +204,7 @@ class ThreadedIO(SerialIO):
                 cancel_read()
         self._write_queue.put(None)
         if drain:
-            with contextlib.suppress(*OUTPUT_ERRORS):
-                await self._run_in_executor(self._serial.flush)
+            await self.drain()
         await self._run_in_executor(self._join_threads)
         await self._run_in_executor(self._serial.close)
 
