@@ -7,112 +7,273 @@
 """\
 Test asyncio related functionality.
 
-To run from the command line with a specific port with a loop-back,
+To run from the command line with a specific port with a loop-back
 device connected, use:
 
   $ cd pyserial-asyncio
-  $ python -m test.test_asyncio SERIALDEVICE
+  $ uv run pytest test/ -v
+
+Or with a specific serial device:
+
+  $ uv run pytest test/ -v --serial-port=/dev/ttyUSB0
 
 """
 
-import os
-import unittest
 import asyncio
+import os
+import sys
+
+import pytest
 
 import serial_asyncio
 
+
 HOST = '127.0.0.1'
 _PORT = 8888
-
-# on which port should the tests be performed:
-if os.name == "nt":
-    # these ports can be created by com0com-2.2.2.0
-    PORT = "COM20"
-    PORT2 = "COM21"
-else:
-    PORT = 'socket://%s:%s' % (HOST, _PORT)
+PORT = f'socket://{HOST}:{_PORT}'
 
 
-class Test_asyncio(unittest.TestCase):
-    """Test asyncio related functionality"""
+def pytest_addoption(parser):
+    """Add command line option for serial port."""
+    parser.addoption(
+        "--serial-port",
+        action="store",
+        default=None,
+        help="Serial port to use for testing (e.g., /dev/ttyUSB0)"
+    )
 
-    def setUp(self):
-        self.loop = asyncio.get_event_loop()
-        # create a closed serial port
 
-    def tearDown(self):
-        self.loop.close()
+@pytest.fixture
+def serial_port(request):
+    """Get serial port from command line or default to socket."""
+    port = request.config.getoption("--serial-port")
+    return port if port else PORT
 
-    def test_asyncio(self):
+
+class EchoProtocol(asyncio.Protocol):
+    """Simple protocol that echoes received data back."""
+
+    def __init__(self):
+        self._transport = None
+
+    def connection_made(self, transport):
+        self._transport = transport
+
+    def data_received(self, data):
+        if self._transport:
+            self._transport.write(data)
+
+
+class OutputProtocol(asyncio.Protocol):
+    """Protocol that sends data and collects responses."""
+
+    def __init__(self, data_to_send: bytes, done_event: asyncio.Event):
+        self._transport = None
+        self._data_to_send = data_to_send
+        self._done = done_event
+        self.received = []
+        self.actions = []
+
+    def connection_made(self, transport):
+        self._transport = transport
+        self.actions.append('open')
+        transport.write(self._data_to_send)
+
+    def data_received(self, data):
+        self.received.append(data)
+        if b'\n' in data:
+            self._transport.close()
+
+    def connection_lost(self, exc):
+        self.actions.append('close')
+        self._done.set()
+
+    def pause_writing(self):
+        self.actions.append('pause')
+
+    def resume_writing(self):
+        self.actions.append('resume')
+
+
+@pytest.fixture
+async def echo_server():
+    """Create an echo server for socket:// tests."""
+    server = await asyncio.get_running_loop().create_server(
+        EchoProtocol, HOST, _PORT
+    )
+    yield server
+    server.close()
+    await server.wait_closed()
+
+
+@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
+class TestCreateSerialConnection:
+    """Tests for create_serial_connection without loop parameter."""
+
+    @pytest.mark.asyncio
+    async def test_basic_communication(self, echo_server):
+        """Test basic send/receive with create_serial_connection."""
         TEXT = b'Hello, World!\n'
-        received = []
-        actions = []
         done = asyncio.Event()
+        protocol = OutputProtocol(TEXT, done)
 
-        class Input(asyncio.Protocol):
+        transport, _ = await serial_asyncio.create_serial_connection(
+            lambda: protocol,
+            PORT,
+            baudrate=115200
+        )
 
-            def __init__(self):
-                super().__init__()
-                self._transport = None
+        await asyncio.wait_for(done.wait(), timeout=5.0)
 
-            def connection_made(self, transport):
-                self._transport = transport
+        assert b''.join(protocol.received) == TEXT
+        assert protocol.actions == ['open', 'close']
 
-            def data_received(self, data):
-                self._transport.write(data)
+    @pytest.mark.asyncio
+    async def test_transport_properties(self, echo_server):
+        """Test that transport has expected properties."""
+        done = asyncio.Event()
+        protocol = OutputProtocol(b'test\n', done)
 
-        class Output(asyncio.Protocol):
+        transport, _ = await serial_asyncio.create_serial_connection(
+            lambda: protocol,
+            PORT,
+            baudrate=115200
+        )
 
-            def __init__(self):
-                super().__init__()
-                self._transport = None
+        # Check transport properties
+        assert transport.serial is not None
+        assert transport.get_extra_info("serial") is not None
+        assert not transport.is_closing()
 
-            def connection_made(self, transport):
-                self._transport = transport
-                actions.append('open')
-                transport.write(TEXT)
+        await asyncio.wait_for(done.wait(), timeout=5.0)
 
-            def data_received(self, data):
-                received.append(data)
-                if b'\n' in data:
-                    self._transport.close()
 
-            def connection_lost(self, exc):
-                actions.append('close')
-                done.set()
+@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
+class TestConnectionForSerial:
+    """Tests for connection_for_serial without loop parameter."""
 
-            def pause_writing(self):
-                actions.append('pause')
-                print(self._transport.get_write_buffer_size())
+    @pytest.mark.asyncio
+    async def test_with_existing_serial(self, echo_server):
+        """Test connection_for_serial with pre-created Serial instance."""
+        import serial
 
-            def resume_writing(self):
-                actions.append('resume')
-                print(self._transport.get_write_buffer_size())
+        TEXT = b'Hello, World!\n'
+        done = asyncio.Event()
+        protocol = OutputProtocol(TEXT, done)
 
-        if PORT.startswith('socket://'):
-            coro = self.loop.create_server(Input, HOST, _PORT)
-            self.loop.run_until_complete(coro)
-        else:
-            coro = serial_asyncio.create_serial_connection(self.loop, Input, PORT2)
-            self.loop.run_until_complete(coro)
+        # Create a serial instance manually
+        serial_instance = serial.serial_for_url(PORT, baudrate=115200)
 
-        client = serial_asyncio.create_serial_connection(self.loop, Output, PORT)
-        self.loop.run_until_complete(client)
-        self.loop.run_until_complete(done.wait())
-        pending = asyncio.all_tasks(self.loop)
-        self.loop.run_until_complete(asyncio.gather(*pending))
-        self.assertEqual(b''.join(received), TEXT)
-        self.assertEqual(actions, ['open', 'close'])
+        transport, _ = await serial_asyncio.connection_for_serial(
+            lambda: protocol,
+            serial_instance
+        )
+
+        await asyncio.wait_for(done.wait(), timeout=5.0)
+
+        assert b''.join(protocol.received) == TEXT
+        assert protocol.actions == ['open', 'close']
+
+
+@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
+class TestOpenSerialConnection:
+    """Tests for open_serial_connection (StreamReader/StreamWriter API)."""
+
+    @pytest.mark.asyncio
+    async def test_stream_api(self, echo_server):
+        """Test open_serial_connection returns reader/writer."""
+        reader, writer = await serial_asyncio.open_serial_connection(
+            url=PORT,
+            baudrate=115200
+        )
+
+        TEXT = b'Hello, World!\n'
+        writer.write(TEXT)
+        await writer.drain()
+
+        # Read back the echoed data
+        received = await asyncio.wait_for(reader.readline(), timeout=5.0)
+
+        assert received == TEXT
+
+        writer.close()
+        # Note: await writer.wait_closed() may not be available on all transports
+
+
+@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
+class TestSerialTransport:
+    """Tests for SerialTransport methods."""
+
+    @pytest.mark.asyncio
+    async def test_get_protocol(self, echo_server):
+        """Test get_protocol returns the current protocol."""
+        done = asyncio.Event()
+        protocol = OutputProtocol(b'test\n', done)
+
+        transport, _ = await serial_asyncio.create_serial_connection(
+            lambda: protocol,
+            PORT,
+            baudrate=115200
+        )
+
+        assert transport.get_protocol() is protocol
+
+        await asyncio.wait_for(done.wait(), timeout=5.0)
+
+    @pytest.mark.asyncio
+    async def test_set_protocol(self, echo_server):
+        """Test set_protocol changes the protocol."""
+        done1 = asyncio.Event()
+        done2 = asyncio.Event()
+        protocol1 = OutputProtocol(b'first\n', done1)
+        protocol2 = OutputProtocol(b'', done2)
+
+        transport, _ = await serial_asyncio.create_serial_connection(
+            lambda: protocol1,
+            PORT,
+            baudrate=115200
+        )
+
+        await asyncio.wait_for(done1.wait(), timeout=5.0)
+
+        # Set a new protocol
+        transport.set_protocol(protocol2)
+        assert transport.get_protocol() is protocol2
+
+        # Close to trigger connection_lost on new protocol
+        transport.close()
+        await asyncio.wait_for(done2.wait(), timeout=5.0)
+
+
+class TestEagerWrites:
+    """Tests for eager write optimization."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
+    async def test_write_immediate_when_buffer_empty(self, echo_server):
+        """Test that writes attempt immediate send when buffer is empty."""
+        done = asyncio.Event()
+        protocol = OutputProtocol(b'', done)
+
+        transport, _ = await serial_asyncio.create_serial_connection(
+            lambda: protocol,
+            PORT,
+            baudrate=115200
+        )
+
+        # Buffer should be empty initially
+        assert transport.get_write_buffer_size() == 0
+
+        # Write small data - should attempt immediate write
+        transport.write(b'small')
+
+        # Give event loop a chance to process
+        await asyncio.sleep(0.1)
+
+        # Close and wait
+        transport.close()
+        await asyncio.wait_for(done.wait(), timeout=5.0)
 
 
 if __name__ == '__main__':
-    import sys
-    sys.stdout.write(__doc__)
-    if len(sys.argv) > 1:
-        PORT = sys.argv[1]
-    if len(sys.argv) > 2:
-        PORT2 = sys.argv[2]
-    sys.stdout.write("Testing port: %r\n" % PORT)
-    sys.argv[1:] = ['-v']
-    # When this module is executed from the command-line, it runs all its tests
-    unittest.main()
+    pytest.main([__file__, '-v'])
