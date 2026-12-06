@@ -75,6 +75,7 @@ include = [
     "/serial_asyncio",
     "/test",
     "/documentation",
+    "/examples",
     "/CONTRIBUTING.rst",
     "/CREDITS.rst",
     "/LICENSE.txt",
@@ -114,4 +115,4 @@ addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["serial_asyncio"]
+files = ["serial_asyncio", "examples"]

@@ -50,28 +50,22 @@ cd documentation && make html
 
 ## Architecture
 
-The library is contained in a single module: `serial_asyncio/__init__.py`
+The public API is re-exported from `serial_asyncio/__init__.py`, which also holds `__version__`
+(read by hatch, the docs and the release workflow). The implementation lives in private modules:
 
-### Key Components
+- `serial_asyncio/_transport.py` - `SerialTransport`, an `asyncio.Transport`: lifecycle (close,
+  abort, `connection_lost()`), the write buffer with high/low water marks and eager writes, and
+  reading state.
+- `serial_asyncio/_connection.py` - `create_serial_connection()`, `connection_for_serial()` and
+  `open_serial_connection()`, including the special case for `socket://` URLs.
+- `serial_asyncio/_streams.py` - `read_with_timeout()`.
 
-**SerialTransport** (`serial_asyncio/__init__.py`)
-- Implements `asyncio.Transport` for serial communication
-- Uses file descriptor-based I/O on POSIX (add_reader/add_writer)
-- Uses polling with `call_later` on Windows
-- Implements eager writes optimization for reduced latency
-- Handles write buffering with high/low water marks for flow control
+How bytes move depends on whether the port has a usable file descriptor, not on the platform.
+POSIX ports with one use the event loop's `add_reader()`/`add_writer()`. Everything else (all
+Windows ports, and URL handlers such as `loop://` and `rfc2217://`) currently polls with
+`call_later`; this is being replaced by reader and writer threads.
 
-**Main Entry Points**:
-- `create_serial_connection(protocol_factory, url, ...)` - Creates transport/protocol pair
-- `open_serial_connection(url=..., ...)` - Higher-level API returning StreamReader/StreamWriter pair
-- `connection_for_serial(protocol_factory, serial_instance)` - Creates connection from existing Serial instance
-- `read_with_timeout(reader, n, timeout)` - Utility for reading with timeout
-
-### Platform-Specific Code
-
-The `SerialTransport` class contains platform-specific implementations:
-- Windows (`os.name == "nt"`): Uses polling via `call_later` for both reading and writing
-- POSIX: Uses event loop's `add_reader`/`add_writer` with serial file descriptors
+`examples/` holds runnable examples, type checked by mypy.
 
 ## Type Annotations
 
