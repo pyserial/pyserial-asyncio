@@ -17,6 +17,9 @@ htmlcov/
 # Documentation
 documentation/_build/
 
+# Notes and scripts specific to a developer's own machines
+docs/local/
+
 # Editors and operating systems
 .idea/
 .vscode/
