@@ -60,10 +60,16 @@ The public API is re-exported from `serial_asyncio/__init__.py`, which also hold
   `open_serial_connection()`, including the special case for `socket://` URLs.
 - `serial_asyncio/_streams.py` - `read_with_timeout()`.
 
-How bytes move depends on whether the port has a usable file descriptor, not on the platform.
-POSIX ports with one use the event loop's `add_reader()`/`add_writer()`. Everything else (all
-Windows ports, and URL handlers such as `loop://` and `rfc2217://`) currently polls with
-`call_later`; this is being replaced by reader and writer threads.
+- `serial_asyncio/_io/` - the I/O backends that move bytes for a transport. `_base.py` defines
+  the `SerialIO` interface and the `IOClient` callbacks the transport provides; `__init__.py`
+  chooses a backend with `create_serial_io()`.
+
+The backend depends on whether the port has a usable file descriptor, not on the platform.
+POSIX ports with one use `SelectorIO` (the event loop's `add_reader()`/`add_writer()`).
+Everything else (all Windows ports, and URL handlers such as `loop://` and `rfc2217://`) uses
+`PollingIO`, which polls with `call_later`; this is being replaced by reader and writer threads.
+A backend may hold accepted bytes that are not yet written; `pending_size()` reports them, and
+the transport counts them in its write buffer size so that flow control stays correct.
 
 `examples/` holds runnable examples, type checked by mypy.
 

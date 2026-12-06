@@ -8,19 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
-from collections.abc import Callable
 from typing import Any
 
 import serial
 
-# Errors from Serial.flush() which may happen if the serial device was hot-unplugged.
-if os.name == "nt":
-    _FLUSH_ERRORS: tuple[type[BaseException], ...] = (serial.SerialException,)
-else:
-    import termios
-
-    _FLUSH_ERRORS = (termios.error,)
+from serial_asyncio._io import create_serial_io
 
 
 class SerialTransport(asyncio.Transport):
@@ -51,27 +43,8 @@ class SerialTransport(asyncio.Transport):
         # Set by abort(): discard unsent output rather than wait for it to drain.
         self._discard_output = False
         self._protocol_paused = False
-        self._max_read_size = 1024
         self._write_buffer: list[bytes | bytearray | memoryview] = []
         self._set_write_buffer_limits()
-        # With a file descriptor these flag whether a reader/writer is registered with
-        # the event loop; without one they hold the handle of the scheduled polling callback.
-        self._has_reader: bool | asyncio.Handle = False
-        self._has_writer: bool | asyncio.Handle = False
-        self._poll_wait_time = 0.0005
-        self._max_out_waiting = 1024
-
-        # Use the event loop's add_reader()/add_writer() with the port's file
-        # descriptor where there is one. Windows event loops cannot watch
-        # serial handles, and the Proactor loop has no add_reader() at all, so
-        # poll there even when fileno() works, as it does for socket://.
-        self._has_fileno = False
-        if os.name != "nt":
-            try:
-                self._serial.fileno()
-                self._has_fileno = True
-            except OSError:  # io.UnsupportedOperation, e.g. URL handlers such as loop://
-                pass
 
         # Asynchronous I/O requires non-blocking devices
         self._serial.timeout = 0
@@ -79,9 +52,11 @@ class SerialTransport(asyncio.Transport):
         with contextlib.suppress(NotImplementedError):
             self._serial.write_timeout = 0
 
+        self._io = create_serial_io(self._loop, serial_instance, self)
+
         # These two callbacks will be enqueued in a FIFO queue by asyncio
         self._loop.call_soon(protocol.connection_made, self)
-        self._loop.call_soon(self._ensure_reader)
+        self._loop.call_soon(self._start_reading)
 
     @property
     def loop(self) -> asyncio.AbstractEventLoop:
@@ -133,14 +108,11 @@ class SerialTransport(asyncio.Transport):
         if not self._closing:
             self._close(None)
 
-    def _read_ready(self) -> None:
-        try:
-            data = self._serial.read(self._max_read_size)
-        except serial.SerialException as e:
-            self._close(exc=e)
-        else:
-            if data:
-                self._protocol.data_received(data)
+    def _io_data_received(self, data: bytes) -> None:
+        self._protocol.data_received(data)
+
+    def _io_read_failed(self, exc: Exception) -> None:
+        self._close(exc)
 
     def write(self, data: bytes | bytearray | memoryview) -> None:
         """Write some data to the transport.
@@ -165,10 +137,7 @@ class SerialTransport(asyncio.Transport):
         if self.get_write_buffer_size() == 0:
             # Eager write: try to write immediately
             try:
-                # Following io.RawIOBase, None means nothing could be written
-                n = self._serial.write(data) or 0
-            except (BlockingIOError, InterruptedError):
-                n = 0
+                n = self._io.write(data)
             except serial.SerialException as exc:
                 self._fatal_error(exc, 'Fatal write error on serial transport')
                 return
@@ -182,7 +151,7 @@ class SerialTransport(asyncio.Transport):
 
             # Partial or no write - buffer the rest and schedule async writer
             self._write_buffer.append(data)
-            self._ensure_writer()
+            self._io.start_writing()
         else:
             # Already have buffered data, just append
             self._write_buffer.append(data)
@@ -202,7 +171,7 @@ class SerialTransport(asyncio.Transport):
         No data will be passed to the protocol's data_received() method
         until resume_reading() is called.
         """
-        self._remove_reader()
+        self._io.stop_reading()
 
     def resume_reading(self) -> None:
         """Resume the receiving end of the transport.
@@ -210,7 +179,11 @@ class SerialTransport(asyncio.Transport):
         Incoming data will be passed to the protocol's data_received()
         method until pause_reading() is called.
         """
-        self._ensure_reader()
+        self._start_reading()
+
+    def _start_reading(self) -> None:
+        if not self._closing:
+            self._io.start_reading()
 
     def set_write_buffer_limits(self, high: int | None = None, low: int | None = None) -> None:
         """Set the high- and low-water limits for write flow control.
@@ -229,7 +202,7 @@ class SerialTransport(asyncio.Transport):
         This buffer is unbounded, so the result may be larger than the
         the high water mark.
         """
-        return sum(map(len, self._write_buffer))
+        return sum(map(len, self._write_buffer)) + self._io.pending_size()
 
     def write_eof(self) -> None:
         raise NotImplementedError("Serial connections do not support end-of-file")
@@ -254,7 +227,7 @@ class SerialTransport(asyncio.Transport):
 
     def flush(self) -> None:
         """Clear output buffer and stop any more data being written."""
-        self._remove_writer()
+        self._io.stop_writing()
         self._write_buffer.clear()
         self._maybe_resume_protocol()
 
@@ -300,94 +273,32 @@ class SerialTransport(asyncio.Transport):
                     'protocol': self._protocol,
                 })
 
-    def _write_ready(self) -> None:
-        """Asynchronously write buffered data.
+    def _io_write_ready(self) -> None:
+        """Write buffered data, when the I/O backend can accept more.
 
-        This method is called back asynchronously as a writer
-        registered with the asyncio event-loop against the
-        underlying file descriptor for the serial port.
-
-        Should the write-buffer become empty if this method
-        is invoked while the transport is closing, the protocol's
-        connection_lost() method will be called with None as its
-        argument.
+        Should the write buffer become empty while the transport is
+        closing, the protocol's connection_lost() method will be called
+        with None as its argument.
         """
-        data = b''.join(self._write_buffer)
-        assert data, 'Write buffer should not be empty'
-
-        self._write_buffer.clear()
-
-        try:
-            n = self._serial.write(data) or 0
-        except (BlockingIOError, InterruptedError):
-            self._write_buffer.append(data)
-        except serial.SerialException as exc:
-            self._fatal_error(exc, 'Fatal write error on serial transport')
-        else:
-            if n == len(data):
-                assert self._flushed()
-                self._remove_writer()
-                self._maybe_resume_protocol()  # May cause further writes
-                # _write_ready may have been invoked by the event loop
-                # after the transport was closed, as part of the ongoing
-                # process of flushing buffered data. If the buffer
-                # is now empty, we can close the connection
-                if self._closing and self._flushed():
-                    self._close()
-                return
-
-            assert 0 <= n < len(data)
-            data = data[n:]
-            self._write_buffer.append(data)  # Try again later
-            self._maybe_resume_protocol()
-            assert self._has_writer
-
-    def _poll_read(self) -> None:
-        if self._has_reader and not self._closing:
+        if self._write_buffer:
+            data = b''.join(self._write_buffer)
+            self._write_buffer.clear()
             try:
-                self._has_reader = self._loop.call_later(self._poll_wait_time, self._poll_read)
-                if self._serial.in_waiting:
-                    self._read_ready()
+                n = self._io.write(data)
             except serial.SerialException as exc:
                 self._fatal_error(exc, 'Fatal write error on serial transport')
+                return
+            if n < len(data):
+                self._write_buffer.append(data[n:])  # Try again later
+                self._maybe_resume_protocol()
+                return
 
-    def _ensure_reader(self) -> None:
-        if not self._has_reader and not self._closing:
-            if not self._has_fileno:
-                self._has_reader = self._loop.call_later(self._poll_wait_time, self._poll_read)
-            else:
-                self._loop.add_reader(self._serial.fileno(), self._read_ready)
-                self._has_reader = True
-
-    def _remove_reader(self) -> None:
-        if self._has_reader:
-            if isinstance(self._has_reader, asyncio.Handle):
-                self._has_reader.cancel()
-            else:
-                self._loop.remove_reader(self._serial.fileno())
-        self._has_reader = False
-
-    def _poll_write(self) -> None:
-        if self._has_writer and not self._closing:
-            self._has_writer = self._loop.call_later(self._poll_wait_time, self._poll_write)
-            if not hasattr(self._serial, "out_waiting") or self._serial.out_waiting < self._max_out_waiting:
-                self._write_ready()
-
-    def _ensure_writer(self) -> None:
-        if not self._has_writer and not self._closing:
-            if not self._has_fileno:
-                self._has_writer = self._loop.call_soon(self._poll_write)
-            else:
-                self._loop.add_writer(self._serial.fileno(), self._write_ready)
-                self._has_writer = True
-
-    def _remove_writer(self) -> None:
-        if self._has_writer:
-            if isinstance(self._has_writer, asyncio.Handle):
-                self._has_writer.cancel()
-            else:
-                self._loop.remove_writer(self._serial.fileno())
-        self._has_writer = False
+        self._io.stop_writing()
+        self._maybe_resume_protocol()  # May cause further writes
+        # This may be part of flushing buffered data after the transport
+        # was closed. If everything has now gone, finish closing.
+        if self._closing and self._flushed():
+            self._close()
 
     def _set_write_buffer_limits(self, high: int | None = None, low: int | None = None) -> None:
         """Ensure consistent write-buffer limits."""
@@ -427,9 +338,9 @@ class SerialTransport(asyncio.Transport):
         buffer has been flushed completely.
         """
         self._closing = True
-        self._remove_reader()
+        self._io.stop_reading()
         if self._flushed():
-            self._remove_writer()
+            self._io.stop_writing()
             self._schedule_connection_lost(exc)
 
     def _abort(self, exc: Exception | None) -> None:
@@ -446,34 +357,20 @@ class SerialTransport(asyncio.Transport):
         the connection is lost, does nothing.
         """
         self._closing = True
-        self._remove_reader()
-        self._remove_writer()  # Pending buffered data will not be written
+        self._io.stop_reading()
+        self._io.stop_writing()  # Pending buffered data will not be written
         self._write_buffer.clear()
         self._discard_output = True
         if self._connection_lost_task is not None and self._serial is not None:
-            # A graceful close may be waiting in Serial.flush() for output that
-            # cannot drain. Discarding the output lets that wait end.
-            with contextlib.suppress(*_FLUSH_ERRORS, serial.SerialException):
-                self._serial.reset_output_buffer()
+            # A graceful close may be waiting for output that cannot drain.
+            # Discarding the output lets that wait end.
+            self._io.discard_output()
         self._schedule_connection_lost(exc)
 
     def _schedule_connection_lost(self, exc: Exception | None) -> None:
         """Arrange to close the port and call connection_lost(), only once."""
         if self._connection_lost_task is None:
             self._connection_lost_task = self._loop.create_task(self._call_connection_lost(exc))
-
-    async def _try_to_run_in_executor(self, func: Callable[[], None]) -> None:
-        """Run func in the default executor, or synchronously if the executor is stopped."""
-        try:
-            future = self._loop.run_in_executor(None, func)
-        except RuntimeError:
-            # This error is seen only when the event loop is shutting down and the
-            # executor has already been shut down first. Since the cleanup methods are
-            # usually fast and the loop is stopping anyways, we have no choice but to
-            # run them synchronously.
-            func()
-        else:
-            await future
 
     async def _call_connection_lost(self, exc: Exception | None) -> None:
         """Close the connection.
@@ -485,15 +382,10 @@ class SerialTransport(asyncio.Transport):
         exclusively.
         """
         assert self._closing
-        assert not self._has_writer
-        assert not self._has_reader
         try:
-            with contextlib.suppress(*_FLUSH_ERRORS, serial.SerialException):
-                if self._discard_output:
-                    self._serial.reset_output_buffer()
-                else:
-                    await self._try_to_run_in_executor(self._serial.flush)
-            await self._try_to_run_in_executor(self._serial.close)
+            if self._discard_output:
+                self._io.discard_output()
+            await self._io.close(drain=not self._discard_output)
         finally:
             self._write_buffer.clear()
             try:
