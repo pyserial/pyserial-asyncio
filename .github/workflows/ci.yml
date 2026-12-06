@@ -59,9 +59,17 @@ jobs:
       TEST_VENV_DIRPATH: ../test-venv
       # Makes the test suite fail if serial_asyncio is imported from the source tree
       SERIAL_ASYNCIO_REQUIRE_INSTALLED: "1"
+      # Serial links each runner must provide. Without them the tests would only skip.
+      SERIAL_ASYNCIO_REQUIRE_CAPABILITIES: ${{ matrix.os == 'windows-latest' && 'port-pair' || 'pty' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10
+      - name: Create a virtual serial port pair (com0com)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./.github/scripts/install-com0com.ps1 -PortA COM10 -PortB COM11
+          "SERIAL_ASYNCIO_TEST_PORT_PAIR=COM10,COM11" >> $env:GITHUB_ENV
       - uses: actions/download-artifact@v8
         with:
           name: dist
