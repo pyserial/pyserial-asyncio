@@ -52,11 +52,16 @@ async def create_serial_connection(
     """
     loop = asyncio.get_running_loop()
     parsed_url = urllib.parse.urlparse(url)
+    is_socket = parsed_url.scheme == "socket"
+    if is_socket:
+        # The connection is made by the event loop below. Do not let pyserial
+        # open a second one, which would never be used or closed.
+        kwargs.setdefault("do_not_open", True)
 
     callback = partial(serial.serial_for_url, url, *args, **kwargs)
     serial_instance = await loop.run_in_executor(None, callback)
 
-    if parsed_url.scheme == "socket":
+    if is_socket:
         assert parsed_url.hostname is not None
         assert parsed_url.port is not None
         transport, protocol = await loop.create_connection(

@@ -329,10 +329,6 @@ class TestReadWithTimeout:
         writer.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known defect #117: a socket:// URL opens two TCP connections and leaks the first",
-)
 async def test_socket_url_opens_a_single_connection():
     """create_serial_connection() with a socket:// URL connects to the server once."""
     connection_count = 0
