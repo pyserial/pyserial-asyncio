@@ -323,10 +323,6 @@ async def test_connection_for_existing_serial_instance(loopback_url: str) -> Non
     assert not serial_instance.is_open
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known defect #112: connection_lost() is called before the serial port is closed",
-)
 async def test_port_is_closed_before_connection_lost_is_called(loopback_url: str) -> None:
     """By the time a protocol hears the connection is lost, the port must be released.
 

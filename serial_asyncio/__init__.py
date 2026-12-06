@@ -472,25 +472,28 @@ class SerialTransport(asyncio.Transport):
     async def _call_connection_lost(self, exc: Exception | None) -> None:
         """Close the connection.
 
-        Informs the protocol through connection_lost() and clears
-        pending buffers and closes the serial connection.
+        Closes the serial port, then informs the protocol through
+        connection_lost(). The port is released first so that the protocol
+        can reopen it, which matters on Windows, where ports are opened
+        exclusively.
         """
         assert self._closing
         assert not self._has_writer
         assert not self._has_reader
-        with contextlib.suppress(*_FLUSH_ERRORS):
-            await self._try_to_run_in_executor(self._serial.flush)
-
         try:
-            self._protocol.connection_lost(exc)
+            with contextlib.suppress(*_FLUSH_ERRORS):
+                await self._try_to_run_in_executor(self._serial.flush)
+            await self._try_to_run_in_executor(self._serial.close)
         finally:
             self._write_buffer.clear()
-            await self._try_to_run_in_executor(self._serial.close)
-            # Break reference cycles. The attributes are typed as never None because
-            # nothing uses them once the connection is lost.
-            self._serial = None  # type: ignore[assignment]
-            self._protocol = None  # type: ignore[assignment]
-            self._loop = None  # type: ignore[assignment]
+            try:
+                self._protocol.connection_lost(exc)
+            finally:
+                # Break reference cycles. The attributes are typed as never None because
+                # nothing uses them once the connection is lost.
+                self._serial = None  # type: ignore[assignment]
+                self._protocol = None  # type: ignore[assignment]
+                self._loop = None  # type: ignore[assignment]
 
 
 async def create_serial_connection(
