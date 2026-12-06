@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
       - name: Ruff
         run: uv run --no-dev --group lint ruff check
       - name: Mypy
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
       - name: Build sdist and wheel
         # uv builds the wheel from the sdist, so this also checks the sdist is complete
         run: uv build
@@ -63,7 +63,7 @@ jobs:
       SERIAL_ASYNCIO_REQUIRE_CAPABILITIES: ${{ matrix.os == 'windows-latest' && 'port-pair' || 'pty' }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # No floating major tags since v8
       - name: Create a virtual serial port pair (com0com)
         if: runner.os == 'Windows'
         shell: pwsh
