@@ -102,6 +102,15 @@ class SerialTransport(asyncio.Transport):
             return self._serial
         return default
 
+    def clear_read_buffer(self):
+        """Clear the underlying serial read buffer.
+
+        Discards any data that has been received but not yet read.
+        Useful for resetting state when dealing with noisy serial devices.
+        """
+        if self._serial is not None:
+            self._serial.reset_input_buffer()
+
     def __repr__(self):
         return '{self.__class__.__name__}({self.loop}, {self._protocol}, {self.serial})'.format(self=self)
 

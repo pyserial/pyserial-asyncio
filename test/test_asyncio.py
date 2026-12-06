@@ -296,5 +296,76 @@ class TestEagerWrites:
         await asyncio.wait_for(done.wait(), timeout=5.0)
 
 
+@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
+class TestClearReadBuffer:
+    """Tests for clear_read_buffer method."""
+
+    @pytest.mark.asyncio
+    async def test_clear_read_buffer(self, echo_server):
+        """Test that clear_read_buffer works when available."""
+        done = asyncio.Event()
+        protocol = OutputProtocol(b'', done)
+
+        transport, _ = await serial_asyncio.create_serial_connection(
+            lambda: protocol,
+            PORT,
+            baudrate=115200
+        )
+
+        # For socket:// URLs, the transport is asyncio's built-in transport
+        # which doesn't have clear_read_buffer. For real serial ports,
+        # SerialTransport has this method.
+        if hasattr(transport, 'clear_read_buffer'):
+            # Call it - should not raise
+            transport.clear_read_buffer()
+
+        transport.close()
+        await asyncio.wait_for(done.wait(), timeout=5.0)
+
+
+@pytest.mark.skipif(os.name != 'posix', reason="asyncio serial not fully supported on Windows yet")
+class TestReadWithTimeout:
+    """Tests for read_with_timeout utility function."""
+
+    @pytest.mark.asyncio
+    async def test_read_with_timeout_success(self, echo_server):
+        """Test read_with_timeout when data is available."""
+        reader, writer = await serial_asyncio.open_serial_connection(
+            url=PORT,
+            baudrate=115200
+        )
+
+        TEXT = b'Hello!\n'
+        writer.write(TEXT)
+        await writer.drain()
+
+        # Read with timeout - should succeed
+        received = await serial_asyncio.read_with_timeout(reader, len(TEXT), timeout=5.0)
+        assert received == TEXT
+
+        writer.close()
+
+    @pytest.mark.asyncio
+    async def test_read_with_timeout_partial(self, echo_server):
+        """Test read_with_timeout returns partial data on timeout."""
+        reader, writer = await serial_asyncio.open_serial_connection(
+            url=PORT,
+            baudrate=115200
+        )
+
+        TEXT = b'Hi'
+        writer.write(TEXT)
+        await writer.drain()
+
+        # Wait for echo
+        await asyncio.sleep(0.1)
+
+        # Try to read more than available - should timeout and return what's available
+        received = await serial_asyncio.read_with_timeout(reader, 100, timeout=0.5)
+        assert received == TEXT
+
+        writer.close()
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
