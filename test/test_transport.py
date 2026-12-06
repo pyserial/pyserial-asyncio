@@ -287,10 +287,6 @@ async def test_writes_after_close_are_ignored(loopback_url: str, connect: Connec
     assert protocol.received == b""
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known defect #115: close() followed by abort() calls connection_lost() twice and then fails",
-)
 async def test_close_then_abort_reports_connection_lost_once(loopback_url: str, connect: Connect) -> None:
     """Closing a transport again while it is closing must not report the loss twice."""
     errors: list[dict[str, object]] = []

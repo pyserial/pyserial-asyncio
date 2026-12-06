@@ -60,6 +60,9 @@ class SerialTransport(asyncio.Transport):
         self._protocol = protocol
         self._serial = serial_instance
         self._closing = False
+        # The task that closes the port and calls connection_lost(), once scheduled.
+        # Holding it keeps it from being garbage collected before it finishes.
+        self._connection_lost_task: asyncio.Task[None] | None = None
         self._protocol_paused = False
         self._max_read_size = 1024
         self._write_buffer: list[bytes | bytearray | memoryview] = []
@@ -440,7 +443,7 @@ class SerialTransport(asyncio.Transport):
         self._remove_reader()
         if self._flushed():
             self._remove_writer()
-            self._loop.create_task(self._call_connection_lost(exc))
+            self._schedule_connection_lost(exc)
 
     def _abort(self, exc: Exception | None) -> None:
         """Close the transport immediately.
@@ -450,11 +453,21 @@ class SerialTransport(asyncio.Transport):
         and further writes will be ignored.  The protocol's
         connection_lost() method will eventually be called with the
         passed exception.
+
+        Aborting a transport that is already closing gracefully stops it
+        writing the rest of its buffered data. Aborting it again, or after
+        the connection is lost, does nothing.
         """
         self._closing = True
         self._remove_reader()
         self._remove_writer()  # Pending buffered data will not be written
-        self._loop.create_task(self._call_connection_lost(exc))
+        self._write_buffer.clear()
+        self._schedule_connection_lost(exc)
+
+    def _schedule_connection_lost(self, exc: Exception | None) -> None:
+        """Arrange to close the port and call connection_lost(), only once."""
+        if self._connection_lost_task is None:
+            self._connection_lost_task = self._loop.create_task(self._call_connection_lost(exc))
 
     async def _try_to_run_in_executor(self, func: Callable[[], None]) -> None:
         """Run func in the default executor, or synchronously if the executor is stopped."""
