@@ -74,16 +74,25 @@ To build the documentation::
 Creating a release
 ==================
 
-- Update ``__version__`` in ``serial_asyncio/__init__.py``. Use the form
-  major.minor.patch.
-- Commit all changes, including the version, and create a tag with the
-  same value prefixed with ``v`` (e.g. ``v1.0.0``).
-- Push the tag and the commit to GitHub, and check that the CI workflow
+- Bump the version in ``pyproject.toml`` with uv, which follows semantic
+  versioning::
+
+      uv version --bump patch    # 1.0.0 -> 1.0.1, for bug fixes
+      uv version --bump minor    # 1.0.0 -> 1.1.0, for new features
+      uv version --bump major    # 1.0.0 -> 2.0.0, for breaking changes
+
+  Add ``--dry-run`` to see the new version without changing anything, and
+  ``uv version --short`` prints the current version. The package reads
+  ``serial_asyncio.__version__`` from its installed metadata, so there is no
+  other copy of the version to update.
+- Commit the change, push it to GitHub, and check that the CI workflow
   passes.
-- Create a GitHub release from the tag. Publishing the release runs the
-  ``Release`` workflow. It checks that the tag matches the package version,
-  builds the sdist and wheel, and uploads them to PyPI using trusted
-  publishing.
+- Create a GitHub release with a new tag named after the version, prefixed
+  with ``v`` (e.g. ``v1.0.1``). Publishing the release runs the ``Release``
+  workflow. It checks that the tag matches the version in
+  ``pyproject.toml``, runs the CI workflow, and uploads the sdist and wheel
+  it built to PyPI using trusted publishing. Pushing a tag on its own does
+  not publish anything.
 
 Trusted publishing must be configured once on PyPI for the
 ``pyserial/pyserial-asyncio`` repository, with the ``release.yml`` workflow

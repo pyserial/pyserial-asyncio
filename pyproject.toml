@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pyserial-asyncio"
-dynamic = ["version"]
+version = "1.0.0"
 description = "Python Serial Port Extension - Asynchronous I/O support"
 readme = "README.rst"
 requires-python = ">=3.11"
@@ -64,9 +64,6 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev"]
-
-[tool.hatch.version]
-path = "serial_asyncio/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["serial_asyncio"]

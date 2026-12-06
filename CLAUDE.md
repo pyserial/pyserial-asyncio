@@ -54,8 +54,10 @@ programs shown in the docs live in `examples/` and are included with `literalinc
 
 ## Architecture
 
-The public API is re-exported from `serial_asyncio/__init__.py`, which also holds `__version__`
-(read by hatch, the docs and the release workflow). The implementation lives in private modules:
+The public API is re-exported from `serial_asyncio/__init__.py`, which reads `__version__` from the
+installed package's metadata. The version itself is set only in `pyproject.toml`: bump it with
+`uv version --bump patch|minor|major`, and read it with `uv version --short` (as the release workflow
+does). The implementation lives in private modules:
 
 - `serial_asyncio/_transport.py` - `SerialTransport`, an `asyncio.Transport`: lifecycle (close,
   abort, `connection_lost()`), the write buffer with high/low water marks and eager writes, and

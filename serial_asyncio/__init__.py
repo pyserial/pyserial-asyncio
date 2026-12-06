@@ -9,11 +9,18 @@ Supports POSIX (Linux, macOS, BSD) and Windows platforms.
 Requires Python 3.11+.
 """
 
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _distribution_version
+
 from serial_asyncio._connection import connection_for_serial, create_serial_connection, open_serial_connection
 from serial_asyncio._streams import read_with_timeout
 from serial_asyncio._transport import SerialTransport
 
-__version__ = '1.0.0'
+# The version is set in pyproject.toml; bump it with `uv version --bump`.
+try:
+    __version__ = _distribution_version("pyserial-asyncio")
+except PackageNotFoundError:  # Imported from a source tree that was never installed
+    __version__ = "0+unknown"
 
 __all__ = [
     "SerialTransport",
