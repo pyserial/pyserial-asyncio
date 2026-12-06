@@ -7,7 +7,7 @@ Welcome to pySerial-asyncio's documentation
 Support for Windows is included, though with a different implementation based on polling
 which may be slower than on other platforms.
 
-It depends on pySerial and is compatible with Python 3.5 and later.
+It depends on pySerial and requires Python 3.11 or later.
 
 .. _`Async I/O`: https://docs.python.org/3/library/asyncio.html
 .. _`Python Serial Port`: https://pypi.python.org/pypi/pyserial

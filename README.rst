@@ -6,7 +6,7 @@ Async I/O extension package for the Python Serial Port Extension.
 
 Supports POSIX (Linux, macOS, BSD) and Windows platforms.
 
-It depends on pySerial and requires Python 3.10 or later.
+It depends on pySerial and requires Python 3.11 or later.
 
 Installation
 ============

@@ -7,7 +7,7 @@ This guide helps you migrate from pyserial-asyncio 0.x to 1.0.
 ### Python Version Requirement
 
 - **0.x**: Python 3.5+
-- **1.0**: Python 3.10+
+- **1.0**: Python 3.11+
 
 ### Removed `loop` Parameter
 

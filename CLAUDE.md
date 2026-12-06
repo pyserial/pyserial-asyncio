@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-pyserial-asyncio is an async I/O extension for pySerial, providing asyncio support for serial port communication. It requires Python 3.10+ and depends on pySerial.
+pyserial-asyncio is an async I/O extension for pySerial, providing asyncio support for serial port communication. It requires Python 3.11+ and depends on pySerial.
 
 **Platform Support**: POSIX (Linux, macOS, BSD) and Windows. Windows uses polling-based I/O.
 
@@ -78,5 +78,5 @@ The library includes full type annotations and a `py.typed` marker for PEP 561 c
 
 Version 1.0.0 - Major breaking changes from 0.x:
 - Removed `loop` parameter from all public APIs
-- Python 3.10+ required
+- Python 3.11+ required
 - See MIGRATION.md for upgrade guide

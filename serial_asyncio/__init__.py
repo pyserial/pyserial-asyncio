@@ -11,7 +11,7 @@
 Support asyncio with serial ports.
 
 Supports POSIX (Linux, macOS, BSD) and Windows platforms.
-Requires Python 3.10+.
+Requires Python 3.11+.
 """
 from __future__ import annotations
 
