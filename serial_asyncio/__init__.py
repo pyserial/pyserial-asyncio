@@ -23,7 +23,7 @@ import serial
 from functools import partial
 
 from typing import Callable, TypeVar
-_T = TypeVar('T')
+_T = TypeVar('_T')
 
 try:
     import termios
